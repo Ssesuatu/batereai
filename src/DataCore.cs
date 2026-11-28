@@ -10,6 +10,9 @@ public sealed class DataCore:IDisposable {
  readonly object gate=new object();volatile Snapshot current=new Snapshot(new Provider[0],null);string signature="";volatile bool disposed;volatile string threadId="";
  readonly List<FileSystemWatcher> watchers=new List<FileSystemWatcher>();readonly BoundedRefresh fullTimer,activeTimer;
  public readonly string Home; public event EventHandler SnapshotChanged;
+ // Live Antigravity quota per provider instance, read straight from the accounts' own credentials.
+ static volatile Dictionary<string,List<UsageWindow>> liveAntigravity=new Dictionary<string,List<UsageWindow>>(StringComparer.OrdinalIgnoreCase);
+ public static void SetLiveAntigravity(Dictionary<string,List<UsageWindow>> windows){if(windows!=null){Log.Info("Antigravity live set "+windows.Count+" keys="+string.Join(",",windows.Keys));liveAntigravity=windows;}}
  public Snapshot Current{get{return current;}}
  public double LastModelsMs;
  public DataCore(){Home=Environment.GetEnvironmentVariable("T3CODE_HOME");if(string.IsNullOrWhiteSpace(Home))Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".t3");fullTimer=new BoundedRefresh(500,()=>Reload(false));activeTimer=new BoundedRefresh(900,()=>Reload(true));}
@@ -39,6 +42,8 @@ public sealed class DataCore:IDisposable {
  var cfg=instances.GetObj(id);if(!order.Contains(id))continue;
  var ul=raw.GetObj("usageLimits")??d.GetObj("usageLimits");DateTime? stamp=Date(ul==null?null:ul.GetString("checkedAt"))??Date(d.GetString("checkedAt"));
  var wins=Objects(ul,"windows").Select(w=>new UsageWindow(w.GetString("id")??"",w.GetString("label")??w.GetString("id"),w.GetString("kind")??"other",w.GetDouble("usedPercent")??0,Date(w.GetString("resetsAt")),w.GetString("detail"),w.GetBool("dateOnly")==true,w.GetBool("monthly")==true)).ToList();
+ // T3 stopped reporting Antigravity quota; the account's own credentials still do.
+ List<UsageWindow> live;if(driver=="antigravity"){if(liveAntigravity.TryGetValue(id,out live)&&live!=null&&live.Count>0){wins=live;stamp=DateTime.UtcNow;}}
  if(id=="kiro"){var k=Kiro.Load();if(k!=null){var kt=Date(k.GetString("checkedAt"));if(kt.HasValue&&(wins.Count==0||!stamp.HasValue||kt>stamp)){stamp=kt;wins=new List<UsageWindow>{new UsageWindow("credits","Credits","monthly",k.GetDouble("percent")??0,Date(k.GetString("resetsAt")),k.GetString("detail"),true,true)};}}}
  var hidden=new HashSet<string>(((prefs.GetObj(id)??new JsonObj()).GetArray("hiddenModels")??new List<object>()).OfType<string>(),StringComparer.OrdinalIgnoreCase);
  var models=Objects(d,"models").Where(m=>!hidden.Contains(m.GetString("slug")??"")).Select(m=>new UsageModel(m.GetString("slug"),m.GetString("name")??m.GetString("slug"),Serialize(m.GetObj("capabilities")))).ToList();

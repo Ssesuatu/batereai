@@ -1,4 +1,13 @@
-# Changelog
+﻿# Changelog
+
+## 0.1.3 - 2026-11-29
+
+- **Antigravity quota is live again:** T3 Code 0.1.13+ stopped writing `usageLimits` for Antigravity
+  (upstream PR #43026), so every Antigravity card read "quota not reported". Batereai now reads the
+  quota of each Antigravity account directly, using the credentials T3 Code already keeps under
+  `userdata\providers\antigravity\*\antigravity-acp` (read-only, refreshed on demand), and refreshes
+  it in the background every two minutes. Model families (Gemini, Claude & GPT, Argon/Carbon) and reset
+  times come back exactly as before.
 
 ## 0.1.2 - 2026-11-14
 

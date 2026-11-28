@@ -45,7 +45,7 @@ public static class App {
  AppDomain.CurrentDomain.UnhandledException+=(s,e)=>{var ex=e.ExceptionObject as Exception;if(ex!=null)Log.Error("Unhandled",ex);};
  Forms.Application.ThreadException+=(s,e)=>Log.Error("Forms callback",e.Exception);
  System.Threading.Tasks.TaskScheduler.UnobservedTaskException+=(s,e)=>{Log.Error("Task",e.Exception);e.SetObserved();};
- try{if(args.Contains("--check"))return Checks.Run(args.Length>1?args[1]:"checks");if(args.Contains("--selftest"))return SelfTest(args);
+ try{if(args.Contains("--check"))return Checks.Run(args.Length>1?args[1]:"checks");if(args.Contains("--selftest"))return SelfTest(args);if(args.Contains("--probe-antigravity"))return ProbeAntigravity();
  if(Detach(args))return 0;
  using(var channel=new InstanceChannel()){
  bool wantsQuit=args.Any(a=>a.Equals("--quit",StringComparison.OrdinalIgnoreCase));
@@ -61,7 +61,7 @@ public static class App {
  var qw=ThreadPool.RegisterWaitForSingleObject(quit,(s,b)=>{channel.Ack.Set();app.Dispatcher.BeginInvoke(new Action(()=>app.Shutdown()));new Thread(()=>{Thread.Sleep(5000);Log.Info("Quit forced: UI thread still busy");Environment.Exit(0);}){IsBackground=true}.Start();},null,-1,false);
  channel.Listening();
  using(var data=new DataCore())using(var tracker=new T3Window(app.Dispatcher))using(var tray=new Forms.NotifyIcon())using(var hot=new Hotkey(()=>{if(ui is PillWindow)((PillWindow)ui).KeyboardOpen=true;if(ui!=null)ui.TogglePopover();})){
- Log.Info("Tray initialized");var pill=new PillWindow();ui=pill;ui.Bind(data,tracker,new T3Driver(tracker));Log.Info("Pill bound");Kiro.StartBackground(data.Refresh);
+ Log.Info("Tray initialized");var pill=new PillWindow();ui=pill;ui.Bind(data,tracker,new T3Driver(tracker));Log.Info("Pill bound");Kiro.StartBackground(data.Refresh);Antigravity.StartBackground(()=>data.Refresh());
  var menu=new Forms.ContextMenuStrip();menu.Items.Add("Open usage",null,(s,e)=>ui.OpenPopover());menu.Items.Add("Refresh",null,(s,e)=>data.Refresh());
  string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
  var startup=new Forms.ToolStripMenuItem("Start with Windows"){CheckOnClick=true};using(var k=Registry.CurrentUser.OpenSubKey(RunKey))startup.Checked=k!=null&&k.GetValue("T3Usage")!=null;
@@ -75,6 +75,7 @@ public static class App {
  var snap=data.LoadOnce();PrintSnapshot(snap);Console.WriteLine(DataCore.Serialize(new {lastModels=snap.LastModels,lastModelsMs=data.LastModelsMs}));
  tracker.Start();var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};timer.Tick+=(s,e)=>{timer.Stop();var state=tracker.Current;Console.WriteLine(DataCore.Serialize(new {tracker=new {state.Found,state.Visible,hwnd=state.Hwnd.ToInt64(),window=R(state.WindowRect),picker=R(state.PickerRect),state.PickerName,state.ThreadIdFromUrl,state.Dpi}}));if(state.ThreadIdFromUrl!="")data.SetThreadId(state.ThreadIdFromUrl);snap=data.LoadOnce();PrintSnapshot(snap);
  UiSelfTest.Run(dir,snap,state);app.Shutdown();};timer.Start();app.Run();}return UiSelfTest.Errors==0?0:1;}
+ static int ProbeAntigravity(){var map=Antigravity.Fetch();Console.WriteLine(DataCore.Serialize(map.Select(kv=>new{id=kv.Key,windows=kv.Value.Select(w=>new{w.Id,w.Label,w.Kind,w.UsedPercent,w.ResetsAtUtc,left=UsageMath.LeftPercent(w,DateTime.UtcNow)})})));return map.Count>0?0:2;}
  static void PrintSnapshot(Snapshot snap){Console.WriteLine(DataCore.Serialize(new {providers=snap.Providers.Select(p=>new {p.Id,p.Driver,p.Label,p.CheckedAtUtc,p.IsStale,models=p.Models.Select(m=>m.Slug),windows=p.Windows.Select(w=>new {w.Id,w.UsedPercent,w.ResetsAtUtc,left=UsageMath.LeftPercent(w,DateTime.UtcNow),reset=Format.ResetLong(w,DateTime.UtcNow)})}),active=snap.Active}));}
  static object R(Rect r){return r.IsEmpty?null:new {x=r.X,y=r.Y,width=r.Width,height=r.Height};}
 }}
