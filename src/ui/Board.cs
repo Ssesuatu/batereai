@@ -911,9 +911,15 @@ public sealed class Board:Window {
   else{sub.Inlines.Add(R("Not used yet",Theme.Muted70,FontWeights.Normal));subText="Not used yet";}
   if(stale)subText+=" \u00B7 stale (older than 30 minutes)";
   names.Children.Add(sub);
-  string account=DataCore.AccountOf(p.Id);
-  if(!string.IsNullOrEmpty(account)){
-   var acct=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);acct.TextTrimming=TextTrimming.CharacterEllipsis;acct.Margin=new Thickness(0,1,0,0);names.Children.Add(acct);subText+=" \u00B7 "+account;
+  string account=DataCore.AccountOf(p.Id);string plan=DataCore.PlanOf(p.Id);
+  if(!string.IsNullOrEmpty(account)||!string.IsNullOrEmpty(plan)){
+   var line=new TextBlock{FontFamily=Theme.Font,FontSize=Theme.Text2xs,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,1,0,0)};
+   if(!string.IsNullOrEmpty(account)){line.Inlines.Add(R(account,Theme.Muted70,FontWeights.Normal));subText+=" \u00B7 "+account;}
+   if(!string.IsNullOrEmpty(plan)){
+    if(line.Inlines.Count>0)line.Inlines.Add(R("  ",Theme.Muted70,FontWeights.Normal));
+    line.Inlines.Add(R(plan,BoardStyle.B(0xFFC9B8F0),FontWeights.SemiBold));subText+=" \u00B7 "+plan;
+   }
+   names.Children.Add(line);
   }
   Tip(names,p.Label,subText,700);
   var big=NumText(22);big.HorizontalAlignment=HorizontalAlignment.Right;big.TextAlignment=TextAlignment.Right;

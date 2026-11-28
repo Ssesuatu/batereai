@@ -15,6 +15,18 @@ public sealed class DataCore:IDisposable {
  static volatile Dictionary<string,string> liveAccounts=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
  public static void SetLiveAccounts(Dictionary<string,string> accounts){if(accounts!=null)liveAccounts=accounts;}
  public static string AccountOf(string id){string v;return id!=null&&liveAccounts.TryGetValue(id,out v)?v:null;}
+ // Account e-mail and subscription plan, set by the user per provider instance (the quota API reports neither).
+ static readonly object planGate=new object();static Dictionary<string,string[]> planCache;static DateTime planCacheAt=DateTime.MinValue;
+ public static string PlansPath{get{string h=Environment.GetEnvironmentVariable("T3CODE_HOME");if(string.IsNullOrWhiteSpace(h))h=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".t3");return Path.Combine(h,"t3-usage-plans.json");}}
+ public static Dictionary<string,string[]> Plans(){
+  lock(planGate){
+   if(planCache!=null&&(DateTime.UtcNow-planCacheAt).TotalSeconds<5)return planCache;
+   var map=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
+   try{var o=SimpleJson.ParseObject(File.ReadAllText(PlansPath));if(o!=null)foreach(var k in o.OrderedKeys){var e=o.GetObj(k);if(e==null)continue;map[k]=new[]{e.GetString("email")??"",e.GetString("plan")??""};}}catch{}
+   planCache=map;planCacheAt=DateTime.UtcNow;return map;
+  }
+ }
+ public static string PlanOf(string id){var m=Plans();string[] v;return id!=null&&m.TryGetValue(id,out v)?v[1]:null;}
  public static void SetLiveAntigravity(Dictionary<string,List<UsageWindow>> windows){if(windows!=null){Log.Info("Antigravity live set "+windows.Count+" keys="+string.Join(",",windows.Keys));liveAntigravity=windows;}}
  public Snapshot Current{get{return current;}}
  public double LastModelsMs;
