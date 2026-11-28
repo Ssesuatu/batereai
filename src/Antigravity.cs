@@ -20,10 +20,11 @@ public static class Antigravity {
 
  sealed class Cred {
   public string Access="",Refresh="",ClientId="",ClientSecret="",Project="",Email="";
+  public bool Fresh=false;
   public DateTime? ExpiryUtc;
  }
  sealed class Source {
-  public string Id,Label,CredDir,DedupKey;public int Order;
+  public string Id,Label,CredDir,DedupKey,Account;public int Order;
  }
 
  public static string Home {get{string h=Environment.GetEnvironmentVariable("T3CODE_HOME");return string.IsNullOrWhiteSpace(h)?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".t3"):h;}}
@@ -62,6 +63,7 @@ public static class Antigravity {
   cred.ClientSecret=PickField(cliTok,cli,acp,"client_secret");
   cred.Project=PickField(cliTok,cli,acp,"project_id");
   cred.Email=email;
+  if(string.IsNullOrEmpty(cred.Project)&&acp!=null){string pr=acp.GetString("project_id");if(!string.IsNullOrEmpty(pr))cred.Project=pr.Trim();}
   cred.ExpiryUtc=expiry;
   list.Add(cred);
   return list;
@@ -74,6 +76,39 @@ public static class Antigravity {
   if(string.IsNullOrEmpty(v)&&acp!=null)v=acp.GetString(key);
   if(v==null)return "";
   return v.Trim();
+ }
+
+ // The OAuth client the Antigravity CLI uses is not stored in the token files; it lives in agy.exe.
+ // Without it Google refuses a refresh ("Could not determine client ID"), so the pairs are extracted once.
+ static volatile List<string[]> cachedClients;static string cachedClientsKey="";
+ static List<string[]> Clients(List<Cred> creds){
+  var pairs=new List<string[]>();
+  Action<string,string> add=(id,sec)=>{if(string.IsNullOrEmpty(id)||string.IsNullOrEmpty(sec))return;foreach(var p in pairs)if(p[0]==id&&p[1]==sec)return;pairs.Add(new[]{id,sec});};
+  if(creds!=null)foreach(var c in creds)add(c.ClientId,c.ClientSecret);
+  string exe=FindAgy();
+  if(exe!=null&&(cachedClients==null||cachedClientsKey!=exe)){
+   try{
+    string ascii=Encoding.GetEncoding(1252).GetString(File.ReadAllBytes(exe));
+    var ids=new List<string>();var secs=new List<string>();
+    foreach(Match m in Regex.Matches(ascii,@"[0-9]{10,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com"))if(!ids.Contains(m.Value))ids.Add(m.Value);
+    foreach(Match m in Regex.Matches(ascii,@"GOCSPX-[A-Za-z0-9_-]{28}"))if(!secs.Contains(m.Value))secs.Add(m.Value);
+    var found=new List<string[]>();
+    for(int i=0;i<ids.Count&&i<secs.Count;i++)found.Add(new[]{ids[i],secs[i]});
+    cachedClients=found;cachedClientsKey=exe;
+   }catch(Exception e){Log.Error("Antigravity clients",e);}
+  }
+  if(cachedClients!=null)foreach(var p in cachedClients)add(p[0],p[1]);
+  return pairs;
+ }
+
+ static string FindAgy(){
+  try{
+   string tools=Path.Combine(Home,"tools","antigravity-acp");
+   if(!Directory.Exists(tools))return null;
+   string best=null;DateTime bestTime=DateTime.MinValue;
+   foreach(var f in Directory.GetFiles(tools,"agy.exe",SearchOption.AllDirectories)){var t=File.GetLastWriteTimeUtc(f);if(t>bestTime){bestTime=t;best=f;}}
+   return best;
+  }catch{return null;}
  }
 
  static List<Source> Discover(){
@@ -89,7 +124,7 @@ public static class Antigravity {
    string name=Path.GetFileName(dir);Tuple<string,string,int> m;bool mapped=meta.TryGetValue(name,out m);
    if(hasInstances&&!mapped)continue;
    string key=Sha256Hex(creds[0].Refresh==""?creds[0].Access:creds[0].Refresh);if(!seen.Add(key))continue;
-   list.Add(new Source{Id=mapped?m.Item1:"ag_"+name.Substring(0,Math.Min(8,name.Length)),Label=mapped?m.Item2:"Antigravity",CredDir=acpDir,DedupKey=key,Order=mapped?m.Item3:order++});
+   list.Add(new Source{Id=mapped?m.Item1:"ag_"+name.Substring(0,Math.Min(8,name.Length)),Label=mapped?m.Item2:"Antigravity",CredDir=acpDir,DedupKey=key,Order=mapped?m.Item3:order++,Account=creds[0].Email});
   }
   return list;
  }
@@ -104,13 +139,18 @@ public static class Antigravity {
  }
 
  static string RefreshToken(Cred c){
-  if(string.IsNullOrEmpty(c.Refresh)||string.IsNullOrEmpty(c.ClientId)||string.IsNullOrEmpty(c.ClientSecret))return "";
-  try{
-   string form="client_id="+Uri.EscapeDataString(c.ClientId)+"&client_secret="+Uri.EscapeDataString(c.ClientSecret)
-    +"&refresh_token="+Uri.EscapeDataString(c.Refresh)+"&grant_type=refresh_token";
-   int code;var resp=Http("https://oauth2.googleapis.com/token",form,new Dictionary<string,string>{{"Content-Type","application/x-www-form-urlencoded"}},10000,out code);
-   return resp==null?"":(resp.GetString("access_token")??"");
-  }catch(Exception e){Log.Error("Antigravity token refresh",e);return "";}
+  if(string.IsNullOrEmpty(c.Refresh))return "";
+  var pairs=Clients(new List<Cred>{c});
+  foreach(var pair in pairs){
+   try{
+    string form="client_id="+Uri.EscapeDataString(pair[0])+"&client_secret="+Uri.EscapeDataString(pair[1])
+     +"&refresh_token="+Uri.EscapeDataString(c.Refresh)+"&grant_type=refresh_token";
+    int code;var resp=Http("https://oauth2.googleapis.com/token",form,new Dictionary<string,string>{{"Content-Type","application/x-www-form-urlencoded"}},10000,out code);
+    string access=resp==null?"":(resp.GetString("access_token")??"");
+    if(access!="")return access;
+   }catch(Exception e){Log.Error("Antigravity token refresh",e);}
+  }
+  return "";
  }
 
  static List<UsageWindow> ParseSummary(JsonObj summary,DateTime now){
@@ -126,6 +166,9 @@ public static class Antigravity {
     double? rem=b.GetDouble("remainingFraction");if(!rem.HasValue)continue;
     double used=Math.Max(0,Math.Min(100,(1.0-rem.Value)*100.0));
     string win=(b.GetString("window")??"").Trim().ToLowerInvariant();
+    string kindRaw=(b.GetString("bucketKind")??b.GetString("kind")??"").Trim().ToLowerInvariant();
+    if(win==""&&(kindRaw=="5h"||kindRaw=="session"))win="5h";
+    if(win==""&&(kindRaw=="weekly"||kindRaw=="week"))win="weekly";
     string family=bid.StartsWith("gemini-argon-")?(groupName!=""?groupName:"Gemini 4 Argon")
      :bid.StartsWith("gemini-carbon-")?(groupName!=""?groupName:"Gemini 4 Carbon")
      :bid.StartsWith("gemini-")?"Gemini"
@@ -155,16 +198,20 @@ public static class Antigravity {
   try{
    var creds=ReadCreds(src.CredDir);if(creds.Count==0)return null;
    foreach(var c in creds){
-    bool fresh=!string.IsNullOrEmpty(c.Access)&&c.ExpiryUtc.HasValue&&c.ExpiryUtc.Value>DateTime.UtcNow.AddMinutes(2);
-    if(!fresh){string t=RefreshToken(c);if(t!="")c.Access=t;}
+    bool fresh=c.Fresh&&!string.IsNullOrEmpty(c.Access)&&c.ExpiryUtc.HasValue&&c.ExpiryUtc.Value>DateTime.UtcNow.AddMinutes(2);
+    if(!fresh||string.IsNullOrEmpty(c.Access)){string t=RefreshToken(c);if(t!=""){c.Access=t;c.Fresh=true;}}
     if(string.IsNullOrEmpty(c.Access))continue;
     var headers=new Dictionary<string,string>{{"Authorization","Bearer "+c.Access},{"User-Agent",UserAgent},{"Content-Type","application/json"}};
     string body=string.IsNullOrEmpty(c.Project)?"{}":Json.Encode(new{project=c.Project});
     var now=DateTime.UtcNow;List<UsageWindow> wins=new List<UsageWindow>();
     foreach(var ep in Endpoints){
-     try{int code;var sum=Http(ep+"/v1internal:retrieveUserQuotaSummary",body,headers,10000,out code);wins=ParseSummary(sum,now);if(wins.Count>0)break;}
-     catch(WebException we){var hr=we.Response as HttpWebResponse;if(hr!=null&&(int)hr.StatusCode==401){string t=RefreshToken(c);if(t!=""){c.Access=t;headers["Authorization"]="Bearer "+t;}}}
-     catch(Exception e){Log.Error("Antigravity quota "+src.Id,e);}
+     try{
+      int code;var sum=Http(ep+"/v1internal:retrieveUserQuotaSummary",body,headers,10000,out code);
+      wins=ParseSummary(sum,now);if(wins.Count>0)break;
+     }catch(WebException we){
+      var hr=we.Response as HttpWebResponse;int st=hr==null?0:(int)hr.StatusCode;if(hr!=null)hr.Close();
+      if(st==401){string t=RefreshToken(c);if(t!=""){c.Access=t;c.Fresh=true;headers["Authorization"]="Bearer "+t;}}
+     }catch(Exception e){Log.Error("Antigravity quota "+src.Id,e);}
     }
     if(wins.Count==0)continue;
     string email=FetchEmail(c);
@@ -195,9 +242,21 @@ public static class Antigravity {
   return map;
  }
 
+ // The account behind a provider instance (its Google login), shown under the card's name.
+ public static Dictionary<string,string> Accounts(){
+  var map=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+  try{
+   foreach(var src in Discover()){
+    if(string.IsNullOrEmpty(src.Account))continue;
+    map[src.Id]=src.Account.Trim();
+   }
+  }catch(Exception e){Log.Error("Antigravity accounts",e);}
+  return map;
+ }
+
  // Refreshes the cache on its own timer so a provider change shows up without waiting for T3.
  public static void StartBackground(Action completed){
-  var timer=new System.Threading.Timer(_=>{try{DataCore.SetLiveAntigravity(Fetch());}catch(Exception e){Log.Error("Antigravity refresh",e);}try{if(completed!=null)completed();}catch(Exception e){Log.Error("Antigravity refresh callback",e);}},null,TimeSpan.Zero,TimeSpan.FromMinutes(2));
+  var timer=new System.Threading.Timer(_=>{try{DataCore.SetLiveAccounts(Accounts());}catch(Exception e){Log.Error("Antigravity accounts",e);}try{DataCore.SetLiveAntigravity(Fetch());}catch(Exception e){Log.Error("Antigravity refresh",e);}try{if(completed!=null)completed();}catch(Exception e){Log.Error("Antigravity refresh callback",e);}},null,TimeSpan.Zero,TimeSpan.FromMinutes(2));
   GC.KeepAlive(timer);
  }
 }

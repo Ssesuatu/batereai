@@ -12,6 +12,9 @@ public sealed class DataCore:IDisposable {
  public readonly string Home; public event EventHandler SnapshotChanged;
  // Live Antigravity quota per provider instance, read straight from the accounts' own credentials.
  static volatile Dictionary<string,List<UsageWindow>> liveAntigravity=new Dictionary<string,List<UsageWindow>>(StringComparer.OrdinalIgnoreCase);
+ static volatile Dictionary<string,string> liveAccounts=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+ public static void SetLiveAccounts(Dictionary<string,string> accounts){if(accounts!=null)liveAccounts=accounts;}
+ public static string AccountOf(string id){string v;return id!=null&&liveAccounts.TryGetValue(id,out v)?v:null;}
  public static void SetLiveAntigravity(Dictionary<string,List<UsageWindow>> windows){if(windows!=null){Log.Info("Antigravity live set "+windows.Count+" keys="+string.Join(",",windows.Keys));liveAntigravity=windows;}}
  public Snapshot Current{get{return current;}}
  public double LastModelsMs;

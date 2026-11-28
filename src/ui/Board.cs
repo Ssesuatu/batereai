@@ -135,6 +135,14 @@ public static class BoardText {
   return Math.Round(u,1,MidpointRounding.AwayFromZero).ToString("#,0.0",inv)+" / "+Math.Round(t,MidpointRounding.AwayFromZero).ToString("#,0",inv)+" used ("+Math.Round(u*100/t,MidpointRounding.AwayFromZero).ToString(inv)+"%)";
  }
  // Family named in an Antigravity window label ("Claude & GPT (shared) · 5-hour" -> "Claude & GPT"); "" when unlabeled.
+ // Short plan name for a window ("Gemini · Weekly" -> "Gemini", "Claude & GPT (shared) · 5-hour" -> "Claude & GPT").
+ public static string Plan(UsageWindow w){
+  string l=Owner(w);
+  if(l=="")l=(w.Label??"").Trim();
+  if(l==""||l=="Quota"||l=="Reported quota")return "";
+  if(l.Length>12)l=l.Substring(0,12).TrimEnd();
+  return l;
+ }
  public static string Owner(UsageWindow w){string l=w.Label??"";int i=l.IndexOf('\u00B7');if(i<=0)return "";l=l.Substring(0,i).Trim();int p=l.IndexOf(" (");return p>0?l.Substring(0,p):l;}
  public static bool Credits(UsageWindow w){return w!=null&&(w.Id=="credits"||(w.Label??"").ToLowerInvariant().Contains("credit"));}
  static string Span(string s){switch((s??"").Trim().ToLowerInvariant()){case "5-hour":case "5h":case "five_hour":case "session":return "5h";case "weekly":case "7-day":case "seven_day":case "week":return "Weekly";case "monthly":return "monthly";case "daily":return "daily";case "reported quota":case "quota":return "Quota";}return (s??"").Trim();}
@@ -902,7 +910,12 @@ public sealed class Board:Window {
   else if(!string.IsNullOrEmpty(modelName)){sub.Inlines.Add(R("Last: "+modelName,Theme.Muted,FontWeights.Normal));subText="Last used: "+modelName;}
   else{sub.Inlines.Add(R("Not used yet",Theme.Muted70,FontWeights.Normal));subText="Not used yet";}
   if(stale)subText+=" \u00B7 stale (older than 30 minutes)";
-  names.Children.Add(sub);Tip(names,p.Label,subText,700);
+  names.Children.Add(sub);
+  string account=DataCore.AccountOf(p.Id);
+  if(!string.IsNullOrEmpty(account)){
+   var acct=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);acct.TextTrimming=TextTrimming.CharacterEllipsis;acct.Margin=new Thickness(0,1,0,0);names.Children.Add(acct);subText+=" \u00B7 "+account;
+  }
+  Tip(names,p.Label,subText,700);
   var big=NumText(22);big.HorizontalAlignment=HorizontalAlignment.Right;big.TextAlignment=TextAlignment.Right;
   string reset=head==null||head.AwaitingRefresh?"":BoardText.Reset(head.Window,now);
   if(head!=null&&!head.AwaitingRefresh){var c=stale?(Brush)Theme.Muted:Level.Fill(head.Left);big.Inlines.Add(R(head.Left.Value.ToString(CultureInfo.InvariantCulture),c,FontWeights.SemiBold));big.Inlines.Add(new Run("%"){Foreground=c,FontWeight=FontWeights.Medium,FontSize=14});}
@@ -978,7 +991,7 @@ public sealed class Board:Window {
    DockPanel.SetDock(tag,Dock.Right);namePanel.Children.Add(tag);
   }
   var weight=inUse?FontWeights.SemiBold:FontWeights.Normal;string name=string.IsNullOrEmpty(m.Name)?m.Slug:m.Name;
-  var n=Theme.Text(name,Theme.Text13,weight,spent?BoardStyle.OutText:inUse?Theme.Foreground:Theme.Foreground80);n.Margin=new Thickness(7,0,0,0);namePanel.Children.Add(n);
+  var n=Theme.Text(name,Theme.Text13,weight,spent?BoardStyle.OutText:inUse?Theme.Foreground:Theme.Foreground80);n.Margin=new Thickness(7,0,0,0);n.TextTrimming=TextTrimming.CharacterEllipsis;namePanel.Children.Add(n);
   if(Theme.Measure(name,Theme.Text13,weight)>BoardStyle.ModelName-22-(inUse?56:0))Tip(n,name,null,500);
   g.Children.Add(namePanel);
   var mini=new Meter(BoardStyle.Mini,4);mini.Set(spent?0:UiText.Fraction(u),Level.Meter(left,stale));Grid.SetColumn(mini,2);g.Children.Add(mini);
