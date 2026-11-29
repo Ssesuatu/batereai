@@ -903,24 +903,28 @@ public sealed class Board:Window {
   hg.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(28)});hg.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(10)});hg.ColumnDefinitions.Add(new ColumnDefinition());hg.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(10)});hg.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
   hg.Children.Add(ModelLogo.Make(ModelLogo.For(null,p),p,28));
   var names=new StackPanel{VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(names,2);hg.Children.Add(names);
-  var label=Theme.Text(p.Label,Theme.TextSm,FontWeights.SemiBold,Theme.Foreground);names.Children.Add(label);
+  var label=Theme.Text(p.Label,Theme.TextSm,FontWeights.SemiBold,Theme.Foreground);
+  var titleLine=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+  titleLine.Children.Add(label);
   var sub=new TextBlock{FontFamily=Theme.Font,FontSize=Theme.Text2xs,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,2,0,0)};
   string subText;
   if(active){sub.Inlines.Add(R("\u25CF ",BoardStyle.Ok,FontWeights.Normal));sub.Inlines.Add(R("In use",BoardStyle.Ok,FontWeights.SemiBold));if(!string.IsNullOrEmpty(modelName))sub.Inlines.Add(R(" \u00B7 "+modelName,Theme.Muted,FontWeights.Normal));subText="In use \u00B7 "+modelName;}
-  else if(!string.IsNullOrEmpty(modelName)){sub.Inlines.Add(R("Last: "+modelName,Theme.Muted,FontWeights.Normal));subText="Last used: "+modelName;}
-  else{sub.Inlines.Add(R("Not used yet",Theme.Muted70,FontWeights.Normal));subText="Not used yet";}
+  else{subText=string.IsNullOrEmpty(modelName)?"":("Last used: "+modelName);}
   if(stale)subText+=" \u00B7 stale (older than 30 minutes)";
-  names.Children.Add(sub);
-  string account=DataCore.AccountOf(p.Id);string plan=DataCore.PlanOf(p.Id);
-  if(!string.IsNullOrEmpty(account)||!string.IsNullOrEmpty(plan)){
-   var line=new TextBlock{FontFamily=Theme.Font,FontSize=Theme.Text2xs,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,1,0,0)};
-   if(!string.IsNullOrEmpty(account)){line.Inlines.Add(R(account,Theme.Muted70,FontWeights.Normal));subText+=" \u00B7 "+account;}
-   if(!string.IsNullOrEmpty(plan)){
-    if(line.Inlines.Count>0)line.Inlines.Add(R("  ",Theme.Muted70,FontWeights.Normal));
-    line.Inlines.Add(R(plan,BoardStyle.B(0xFFC9B8F0),FontWeights.SemiBold));subText+=" \u00B7 "+plan;
-   }
-   names.Children.Add(line);
+  string planNow=DataCore.PlanOf(p.Id);
+  if(!string.IsNullOrEmpty(planNow)){
+   var pt=Theme.Text(planNow,9,FontWeights.SemiBold,BoardStyle.B(0xFFC9B8F0));pt.TextTrimming=TextTrimming.None;pt.VerticalAlignment=VerticalAlignment.Center;
+   var tag=new Border{Background=BoardStyle.B(0x338C7BD1),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center,Child=pt};
+   titleLine.Children.Add(tag);
   }
+  names.Children.Add(titleLine);
+  if(subText!="")names.Children.Add(sub);
+  string account=DataCore.AccountOf(p.Id);
+  if(!string.IsNullOrEmpty(account)){
+   var line=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);line.TextTrimming=TextTrimming.CharacterEllipsis;line.Margin=new Thickness(0,1,0,0);
+   names.Children.Add(line);subText+=" \u00B7 "+account;
+  }
+  if(!string.IsNullOrEmpty(planNow))subText+=" \u00B7 "+planNow;
   Tip(names,p.Label,subText,700);
   var big=NumText(22);big.HorizontalAlignment=HorizontalAlignment.Right;big.TextAlignment=TextAlignment.Right;
   string reset=head==null||head.AwaitingRefresh?"":BoardText.Reset(head.Window,now);
