@@ -911,30 +911,31 @@ public sealed class Board:Window {
   if(active){sub.Inlines.Add(R("\u25CF ",BoardStyle.Ok,FontWeights.Normal));sub.Inlines.Add(R("In use",BoardStyle.Ok,FontWeights.SemiBold));if(!string.IsNullOrEmpty(modelName))sub.Inlines.Add(R(" \u00B7 "+modelName,Theme.Muted,FontWeights.Normal));subText="In use \u00B7 "+modelName;}
   else{subText=string.IsNullOrEmpty(modelName)?"":("Last used: "+modelName);}
   if(stale)subText+=" \u00B7 stale (older than 30 minutes)";
-  string planNow=DataCore.PlanOf(p.Id);
-  if(!string.IsNullOrEmpty(planNow)){
-   var pt=Theme.Text(planNow,9,FontWeights.SemiBold,BoardStyle.B(0xFFC9B8F0));pt.TextTrimming=TextTrimming.None;pt.VerticalAlignment=VerticalAlignment.Center;
-   var tag=new Border{Background=BoardStyle.B(0x338C7BD1),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center,Child=pt};
-   titleLine.Children.Add(tag);
-  }
   names.Children.Add(titleLine);
   if(subText!="")names.Children.Add(sub);
-  string account=DataCore.AccountOf(p.Id);
-  if(!string.IsNullOrEmpty(account)){
-   var line=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);line.TextTrimming=TextTrimming.CharacterEllipsis;line.Margin=new Thickness(0,1,0,0);
-   names.Children.Add(line);subText+=" \u00B7 "+account;
+  string planNow=DataCore.PlanOf(p.Id);string account=DataCore.AccountOf(p.Id);
+  if(!string.IsNullOrEmpty(account)||!string.IsNullOrEmpty(planNow)){
+   var idLine=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,2,0,0)};
+   if(!string.IsNullOrEmpty(account)){
+    var line=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);line.TextTrimming=TextTrimming.CharacterEllipsis;line.VerticalAlignment=VerticalAlignment.Center;
+    idLine.Children.Add(line);subText+=" \u00B7 "+account;
+   }
+   if(!string.IsNullOrEmpty(planNow)){
+    var pt=Theme.Text(planNow,9,FontWeights.SemiBold,BoardStyle.B(0xFFC9B8F0));pt.TextTrimming=TextTrimming.None;pt.VerticalAlignment=VerticalAlignment.Center;
+    var tag=new Border{Background=BoardStyle.B(0x338C7BD1),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),Margin=new Thickness(string.IsNullOrEmpty(account)?0:7,0,0,0),VerticalAlignment=VerticalAlignment.Center,Child=pt};
+    idLine.Children.Add(tag);subText+=" \u00B7 "+planNow;
+   }
+   names.Children.Add(idLine);
   }
-  if(!string.IsNullOrEmpty(planNow))subText+=" \u00B7 "+planNow;
   Tip(names,p.Label,subText,700);
   var big=NumText(22);big.HorizontalAlignment=HorizontalAlignment.Right;big.TextAlignment=TextAlignment.Right;
   string reset=head==null||head.AwaitingRefresh?"":BoardText.Reset(head.Window,now);
   if(head!=null&&!head.AwaitingRefresh){var c=stale?(Brush)Theme.Muted:Level.Fill(head.Left);big.Inlines.Add(R(head.Left.Value.ToString(CultureInfo.InvariantCulture),c,FontWeights.SemiBold));big.Inlines.Add(new Run("%"){Foreground=c,FontWeight=FontWeights.Medium,FontSize=14});}
   else big.Inlines.Add(R("\u2014",Theme.Muted,FontWeights.SemiBold));
-  var small=Theme.Text(head==null?"no quota":head.AwaitingRefresh?"awaiting data":reset!=""?"\u21BB "+reset:"left",Theme.Text2xs,FontWeights.Normal,Theme.Muted);small.TextTrimming=TextTrimming.None;small.HorizontalAlignment=HorizontalAlignment.Right;small.Margin=new Thickness(0,1,SwitchView.W+14,0);
   var enabledSwitch=new SwitchView(p.Enabled);var enabledButton=new Clickable{Width=SwitchView.W+8,Height=28,Padding=new Thickness(4,4,4,4),Margin=new Thickness(6,0,0,0),CornerRadius=new CornerRadius(7),RingRadius=8,Child=enabledSwitch,Normal=Brushes.Transparent,Hover=BoardStyle.ButtonHover,VerticalAlignment=VerticalAlignment.Center,Key="provider:"+p.Id};
   enabledButton.Invoke=()=>SetEnabled(prov,!prov.Enabled,true);AutomationProperties.SetName(enabledButton,(p.Enabled?"Turn off ":"Turn on ")+p.Label);Tip(enabledButton,p.Enabled?"Provider on":"Provider off",p.Enabled?"Click to turn the provider off":"Click to turn the provider on",400);
   var percentageRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};percentageRow.Children.Add(big);percentageRow.Children.Add(enabledButton);
-  var rightCol=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};rightCol.Children.Add(percentageRow);rightCol.Children.Add(small);Grid.SetColumn(rightCol,4);hg.Children.Add(rightCol);
+  var rightCol=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};rightCol.Children.Add(percentageRow);Grid.SetColumn(rightCol,4);hg.Children.Add(rightCol);
   Tip(rightCol,head==null?p.Label:Format.Left(head),(head==null?"":(head.AwaitingRefresh?"":Format.ResetLong(head.Window,now)+"\n")+"Window: "+BoardText.RowLabel(head.Window)+"\n")+updateInfo,500);
   DockPanel.SetDock(hg,Dock.Top);dock.Children.Add(hg);
   // 2. Quota windows (family, then session, daily, weekly, monthly).
