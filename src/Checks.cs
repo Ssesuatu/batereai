@@ -17,7 +17,7 @@ internal static class Checks {
   Step("debounce",()=>{foreach(int delay in new[]{900,500}){var times=new List<double>();var clock=Stopwatch.StartNew();using(var d=new BoundedRefresh(delay,()=>{lock(times)times.Add(clock.Elapsed.TotalMilliseconds);})){
    for(int i=0;i<25;i++){d.Signal();Thread.Sleep(200);}Thread.Sleep(1200);
    double[] ticks;lock(times)ticks=times.ToArray();double max=ticks.Length==0?99999:ticks[0];for(int i=1;i<ticks.Length;i++)max=Math.Max(max,ticks[i]-ticks[i-1]);Assert(ticks.Length>=4&&max<=1500,"debounce-"+delay,new {count=ticks.Length,maxGapMs=max,ticks});}}});
-  Step("pill",()=>Assert(PillView.Fit(PillView.WidthDip+1,1)==PillView.WidthDip&&PillView.Fit(PillView.WidthDip-1,1)==PillView.CacheWidth&&PillView.Fit(PillView.CacheWidth-1,1)==PillView.CompactWidth&&PillView.Fit(PillView.CompactWidth-1,1)==0&&PillView.Fit(PillView.CompactWidth+1,2)==0,"pill-collision-widths",new {full=PillView.WidthDip,cache=PillView.CacheWidth,compact=PillView.CompactWidth,hidden=0}));
+  Step("pill",()=>Assert(PillView.Fit(PillView.WidthDip+1,1)==PillView.WidthDip&&PillView.Fit(PillView.WidthDip-1,1)==PillView.CompactWidth&&PillView.Fit(PillView.CompactWidth-1,1)==0&&PillView.Fit(PillView.CompactWidth+1,2)==0,"pill-collision-widths",new {full=PillView.WidthDip,compact=PillView.CompactWidth,hidden=0}));
   Step("cache",CacheChecks);
   Step("ties",()=>{
    var now=DateTime.UtcNow;var weekly=new UsageWindow("weekly","Weekly","weekly",50,now.AddDays(5),null,false,false);var session=new UsageWindow("session","Session","session",50,now.AddHours(1),null,false,false);
@@ -26,6 +26,12 @@ internal static class Checks {
   Step("uia",()=>{using(var release=new ManualResetEvent(false)){var sw=Stopwatch.StartNew();bool timeout=false;try{UiaDeadline.Run(()=>{release.WaitOne();return 1;},2500).GetAwaiter().GetResult();}catch(TimeoutException){timeout=true;}
    int recovered=UiaDeadline.Run(()=>42,2500).GetAwaiter().GetResult();double elapsed=sw.Elapsed.TotalMilliseconds;release.Set();Assert(timeout&&recovered==42&&elapsed<3000,"uia-hang-recovery",new {elapsedMs=elapsed,deadlineMs=2500,recovered});}});
   Step("tracker",TrackerRecovery);
+  Step("driver-match",()=>{
+   Assert(T3Driver.RowMatch("Gemini 4 Neon , Toko","Gemini 4 Neon","Toko"),"driver-row-exact",null);
+   Assert(T3Driver.RowMatch("Gemini 4 Neon , Toko , Add to favorites","Gemini 4 Neon","Toko"),"driver-row-suffix",null);
+   Assert(!T3Driver.RowMatch("Gemini 4 Neon , Toko2","Gemini 4 Neon","Toko"),"driver-row-no-prefix-collision-digit",null);
+   Assert(!T3Driver.RowMatch("Gemini 4 Neon , TokoAntigravity","Gemini 4 Neon","Toko"),"driver-row-no-prefix-collision-word",null);
+  });
   Step("fixture",()=>Fixture(directory));
   Step("ipc",()=>{string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
    string prevSession=Environment.GetEnvironmentVariable("T3USAGE_SESSION"),prevTest=Environment.GetEnvironmentVariable("T3USAGE_IPCTEST");
@@ -75,17 +81,35 @@ internal static class Checks {
  [DllImport("winsqlite3.dll",CallingConvention=CallingConvention.Cdecl)]static extern int sqlite3_exec(IntPtr db,byte[] sql,IntPtr cb,IntPtr arg,out IntPtr error);
  [DllImport("winsqlite3.dll",CallingConvention=CallingConvention.Cdecl)]static extern int sqlite3_close(IntPtr db);
  static byte[] Z(string s){return System.Text.Encoding.UTF8.GetBytes(s+"\0");}
- static void Fixture(string dir){string home=Path.GetFullPath(Path.Combine(dir,"fixture"));Directory.CreateDirectory(Path.Combine(home,"userdata"));Directory.CreateDirectory(Path.Combine(home,"caches"));File.WriteAllText(Path.Combine(home,"userdata","settings.json"),"{}");
+ static void Fixture(string dir){string home=Path.GetFullPath(Path.Combine(dir,"fixture"));Directory.CreateDirectory(Path.Combine(home,"userdata"));Directory.CreateDirectory(Path.Combine(home,"caches"));
+  File.WriteAllText(Path.Combine(home,"userdata","settings.json"),"{\"providerInstances\":{\"codex\":{\"enabled\":true,\"displayName\":\"Codex\"},\"toko2\":{\"enabled\":true,\"displayName\":\"Toko2\"}}}");
+  File.WriteAllText(Path.Combine(home,"caches","codex.json"),"{\"data\":{\"instanceId\":\"codex\",\"driver\":\"codex\",\"displayName\":\"Codex\",\"enabled\":true,\"models\":[{\"slug\":\"gpt-1\",\"name\":\"GPT 1\"}]}}");
+  File.WriteAllText(Path.Combine(home,"caches","toko2.json"),"{\"data\":{\"instanceId\":\"toko2\",\"driver\":\"antigravity\",\"displayName\":\"Toko2\",\"enabled\":true,\"models\":[{\"slug\":\"gemini-4-neon\",\"name\":\"Gemini 4 Neon\"},{\"slug\":\"gemini-4-carbon\",\"name\":\"Gemini 4 Carbon\"}]}}");
   string file=Path.Combine(home,"userdata","statev2.sqlite");if(File.Exists(file))File.Delete(file);IntPtr db,err;sqlite3_open(Z(file),out db);try{
    string sql="CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT,title TEXT,provider_instance_id TEXT,updated_at TEXT,payload_json TEXT,deleted_at TEXT,archived_at TEXT);";
-   foreach(string id in new[]{"eligible","thread:delegated-task:test","uuid-subagent","archived","deleted"})sql+="INSERT INTO orchestration_v2_projection_threads VALUES('"+id+"','title','codex','2020-01-01','{\"lastVisitedAt\":\"2020-01-01\""+(id=="uuid-subagent"?",\"lineage\":{\"relationshipToParent\":\"subagent\"}":"")+"}',"+(id=="deleted"?"'x'":"NULL")+","+(id=="archived"?"'x'":"NULL")+");";
+   foreach(string id in new[]{"eligible","thread:delegated-task:test","uuid-subagent","archived","deleted"})sql+="INSERT INTO orchestration_v2_projection_threads VALUES('"+id+"','title','codex','2020-01-01','{\"lastVisitedAt\":\"2020-01-01\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-1\"}"+(id=="uuid-subagent"?",\"lineage\":{\"relationshipToParent\":\"subagent\"}":"")+"}',"+(id=="deleted"?"'x'":"NULL")+","+(id=="archived"?"'x'":"NULL")+");";
    if(sqlite3_exec(db,Z(sql),IntPtr.Zero,IntPtr.Zero,out err)!=0)throw new Exception("Fixture SQL failed");
   }finally{sqlite3_close(db);}
-  sqlite3_open(Z(file),out db);try{if(sqlite3_exec(db,Z("INSERT INTO orchestration_v2_projection_threads VALUES('url-eligible','url','codex','2019-01-01','{\"lastVisitedAt\":\"2019-01-01\"}',NULL,NULL);"),IntPtr.Zero,IntPtr.Zero,out err)!=0)throw new Exception("URL fixture");}finally{sqlite3_close(db);}
+  sqlite3_open(Z(file),out db);try{if(sqlite3_exec(db,Z("INSERT INTO orchestration_v2_projection_threads VALUES('url-eligible','url','codex','2019-01-01','{\"lastVisitedAt\":\"2019-01-01\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-1\"}}',NULL,NULL);"),IntPtr.Zero,IntPtr.Zero,out err)!=0)throw new Exception("URL fixture");}finally{sqlite3_close(db);}
   string previous=Environment.GetEnvironmentVariable("T3CODE_HOME");Environment.SetEnvironmentVariable("T3CODE_HOME",home);try{using(var data=new DataCore()){foreach(string id in new[]{"thread:delegated-task:test","uuid-subagent","archived","deleted","missing"}){data.SetThreadId(id);var snap=data.LoadOnce();Assert(snap.Active!=null&&snap.Active.ThreadId=="eligible","explicit-fallback-"+id,snap.Active);}
    data.SetThreadId("url-eligible");Assert(data.LoadOnce().Active.ThreadId=="url-eligible","url-preference","url-eligible");
-   sqlite3_open(Z(file),out db);try{sqlite3_exec(db,Z("UPDATE orchestration_v2_projection_threads SET payload_json='{\"lastVisitedAt\":\"2099-01-01\"}' WHERE thread_id='eligible';"),IntPtr.Zero,IntPtr.Zero,out err);}finally{sqlite3_close(db);}
-   Assert(data.LoadOnce().Active.ThreadId=="url-eligible","url-stays-active-when-other-thread-is-newer","url-eligible");data.SetThreadId("");Assert(data.LoadOnce().Active.ThreadId=="eligible","url-cleared-fallback","eligible");
+   sqlite3_open(Z(file),out db);try{sqlite3_exec(db,Z("UPDATE orchestration_v2_projection_threads SET payload_json='{\"lastVisitedAt\":\"2099-01-01\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-1\"}}' WHERE thread_id='eligible';"),IntPtr.Zero,IntPtr.Zero,out err);}finally{sqlite3_close(db);}
+   Assert(data.LoadOnce().Active.ThreadId=="url-eligible","url-stays-active-when-other-thread-is-newer","url-eligible");
+   // Draft thread selection stays sticky across reloads instead of jumping back to the fallback thread.
+   data.SetThreadId("draft-thread-1");data.LoadOnce();data.SetSelectedModel("toko2","gemini-4-neon");
+   var draftSnap=data.LoadOnce();Assert(draftSnap.Active!=null&&draftSnap.Active.ProviderId=="toko2"&&draftSnap.Active.ModelSlug=="gemini-4-neon","picker-draft-persists-across-reload",draftSnap.Active);
+   // Switching to another thread clears the draft picker override.
+   data.SetThreadId("url-eligible");var swSnap=data.LoadOnce();Assert(swSnap.Active!=null&&swSnap.Active.ThreadId=="url-eligible"&&swSnap.Active.ProviderId=="codex","picker-clears-on-thread-switch",swSnap.Active);
+   // Cross-provider pick on an existing thread stays sticky while SQLite still holds the pre-switch baseline, even across a second pick.
+   data.SetSelectedModel("toko2","gemini-4-neon");var cross1=data.LoadOnce();Assert(cross1.Active!=null&&cross1.Active.ProviderId=="toko2"&&cross1.Active.ModelSlug=="gemini-4-neon","picker-cross-provider-persists",cross1.Active);
+   data.SetSelectedModel("toko2","gemini-4-carbon");var cross2=data.LoadOnce();Assert(cross2.Active!=null&&cross2.Active.ProviderId=="toko2"&&cross2.Active.ModelSlug=="gemini-4-carbon","picker-second-pick-keeps-baseline",cross2.Active);
+   // ClearSelectedModel reverts to SQLite (e.g. when user picks via T3's native picker).
+   data.ClearSelectedModel();var clrSnap=data.LoadOnce();Assert(clrSnap.Active!=null&&clrSnap.Active.ProviderId=="codex"&&clrSnap.Active.ModelSlug=="gpt-1","picker-clear-reverts-to-db",clrSnap.Active);
+   // Once SQLite updates the thread's modelSelection, the override hands off cleanly to SQLite.
+   data.SetSelectedModel("toko2","gemini-4-carbon");
+   sqlite3_open(Z(file),out db);try{sqlite3_exec(db,Z("UPDATE orchestration_v2_projection_threads SET provider_instance_id='toko2', payload_json='{\"lastVisitedAt\":\"2019-01-02\",\"modelSelection\":{\"instanceId\":\"toko2\",\"model\":\"gemini-4-carbon\"}}' WHERE thread_id='url-eligible';"),IntPtr.Zero,IntPtr.Zero,out err);}finally{sqlite3_close(db);}
+   var handoff=data.LoadOnce();Assert(handoff.Active!=null&&handoff.Active.Source=="url"&&handoff.Active.ProviderId=="toko2"&&handoff.Active.ModelSlug=="gemini-4-carbon","picker-handoff-when-db-updates",handoff.Active);
+   data.SetThreadId("");Assert(data.LoadOnce().Active.ThreadId=="eligible","url-cleared-fallback","eligible");
    data.SetProviderEnabled("codex",false);Assert((DataCore.Read(Path.Combine(home,"userdata","settings.json")).GetObj("providerInstances").GetObj("codex").GetBool("enabled"))==false,"provider-toggle-off",false);
    data.SetProviderEnabled("codex",true);Assert((DataCore.Read(Path.Combine(home,"userdata","settings.json")).GetObj("providerInstances").GetObj("codex").GetBool("enabled"))==true&&File.Exists(Path.Combine(home,"userdata","settings.json.t3usage.bak")),"provider-toggle-on-backup",true);
   }}finally{Environment.SetEnvironmentVariable("T3CODE_HOME",previous);}

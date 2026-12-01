@@ -35,6 +35,6 @@ internal sealed class InstanceChannel:IDisposable {
    }finally{if(acquired)sender.ReleaseMutex();}
   }}catch(Exception e){Log.Error("IPC failed",e);return 2;}
  }
- public void Dispose(){if(Primary){Ready.Reset();owner.ReleaseMutex();}owner.Dispose();Open.Dispose();Quit.Dispose();Ready.Dispose();Ack.Dispose();}
+ public void Dispose(){if(Primary){Ready.Reset();try{if(File.Exists(PidFile))File.Delete(PidFile);}catch{}owner.ReleaseMutex();}owner.Dispose();Open.Dispose();Quit.Dispose();Ready.Dispose();Ack.Dispose();}
 }
 }

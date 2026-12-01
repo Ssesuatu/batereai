@@ -16,34 +16,13 @@ public enum PillState{Loading,Normal,Warning,Low,Awaiting,Stale,NoData}
 public sealed class PillModel {
  public PillState State=PillState.Loading;public double Fraction=-1;public string Pct="",Aux="";public int? Left;
  public string Title="Batereai",Line="",Reset="",Age="",Tray="Batereai";
- // WARM/CTX segments (v2). Tone: "warm", "cold", "warning", "error" or "".
- public string CacheLabel="CACHE",CacheValue="\u2014",CacheTone="",CacheTitle="Prompt cache",CacheLine="Loading\u2026",CacheNote="";
- public string CtxValue="\u2014",CtxTone="",CtxTitle="Context",CtxLine="Loading\u2026";
- public string Key(){return State+"|"+Fraction+"|"+Pct+"|"+Aux+"|"+Title+"|"+Line+"|"+Reset+"|"+Age+"|"+Tray+"|"+CacheLabel+"|"+CacheValue+"|"+CacheTone+"|"+CacheTitle+"|"+CacheLine+"|"+CacheNote+"|"+CtxValue+"|"+CtxTone+"|"+CtxTitle+"|"+CtxLine;}
+ public string Key(){return State+"|"+Fraction+"|"+Pct+"|"+Aux+"|"+Title+"|"+Line+"|"+Reset+"|"+Age+"|"+Tray;}
  static readonly System.Globalization.CultureInfo Id=System.Globalization.CultureInfo.InvariantCulture;
- // "~4m" above a minute, "0:37" in the last minute; the pill refreshes every second, so the label only changes when it must.
  internal static string Remaining(TimeSpan d){if(d.TotalSeconds<60)return "0:"+Math.Min(59,(int)Math.Ceiling(Math.Max(0,d.TotalSeconds))).ToString("00");int min=(int)Math.Floor(d.TotalMinutes);return min<60?min+"m":min%60==0?(min/60)+"h":(min/60)+"h "+(min%60)+"m";}
- internal static string Tokens(long v){if(v<1000)return v.ToString(System.Globalization.CultureInfo.InvariantCulture);if(v<10000)return (v/1000.0).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+"k";if(v<999500)return Math.Round(v/1000.0)+"k";return (v/1000000.0).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+"m";}
- void ApplyCache(CacheState c,DateTime now){
-  if(c==null){CacheLine="No cache data for this model in this thread yet.";CtxLine="No context data yet.";return;}
-  if(c.Running){CacheLabel="WARM";CacheValue="active";CacheTone="warm";CacheTitle="Prompt cache: warm";CacheLine="Refreshed by every request in this turn.";}
-  else if(!c.ExpiresAtUtc.HasValue){CacheLine="This provider has not reported cache usage for this model in this thread.";}
-  else{
-   var left=c.ExpiresAtUtc.Value-now;string at=c.ExpiresAtUtc.Value.ToLocalTime().ToString("HH:mm",Id);string life=c.TtlMs.HasValue?" \u00B7 lifetime "+Remaining(TimeSpan.FromMilliseconds(c.TtlMs.Value)):"";
-   if(left>TimeSpan.Zero){CacheLabel="WARM";CacheValue=(c.Estimated?"~":"")+Remaining(left);CacheTone="warm";CacheTitle="Prompt cache: warm";CacheLine=(c.Estimated?"Estimated to expire at ":"Expires at ")+at+life;}
-   else{CacheLabel="COLD";CacheValue="expired";CacheTone="cold";CacheTitle="Prompt cache: cold";CacheLine=(c.Estimated?"Estimated to expire at ":"Expires at ")+at+life;}
-   CacheNote=c.Estimated?"Estimated. The provider does not report cache lifetime.":"";
-  }
-  if(!c.ContextUsed.HasValue){CtxLine="No context data for this conversation yet.";return;}
-  long used=c.ContextUsed.Value;long? max=c.ContextMax.HasValue&&c.ContextMax.Value>0?c.ContextMax:null;
-  CtxValue=Tokens(used);
-  if(max.HasValue){int pct=(int)Math.Round(Math.Min(100,used*100.0/max.Value));CtxTone=pct>=90?"error":pct>=80?"warning":"";CtxTitle="Context: "+pct+"% used";CtxLine=used.ToString("N0",Id)+" of "+max.Value.ToString("N0",Id)+" tokens";}
-  else{CtxTitle="Context: "+used.ToString("N0",Id)+" tokens";CtxLine="Context window size not reported.";}
- }
+ internal static string Tokens(long v){if(v<1000)return v.ToString(Id);if(v<10000)return (v/1000.0).ToString("0.#",Id)+"k";if(v<999500)return Math.Round(v/1000.0)+"k";return (v/1000000.0).ToString("0.#",Id)+"m";}
  public static PillModel From(Snapshot s,bool loaded,DateTime now){
   var m=new PillModel();
   if(!loaded){m.Aux="loading\u2026";m.Line="Loading usage data\u2026";return m;}
-  m.ApplyCache(s.Cache,now);
   m.State=PillState.NoData;m.Pct="\u2014";m.Aux="no quota";
   var a=s.Active;if(a==null){m.Line="No active thread in T3 yet";return m;}
   var p=s.Providers.FirstOrDefault(x=>x.Id==a.ProviderId);
@@ -62,59 +41,33 @@ public sealed class PillModel {
  }
 }
 
-// The pill itself: a fixed-width ghost button copied from T3's model trigger.
+// The pill itself: a sleek quota-only ghost button ([ ◔ 10%  ↻ 4d 4h ]) matching T3's model trigger.
 public sealed class PillView:Border {
  public static readonly double PctSlot=Math.Ceiling(Theme.Measure("100%",Theme.TextSm,FontWeights.Medium));
  public static readonly double AuxSlot=Math.Ceiling(new[]{"\u21BB 29d 23h","awaiting","stale","no quota","loading\u2026"}.Max(s=>Theme.Measure(s,Theme.TextSm,FontWeights.Normal)));
- // v2 WARM/CTX segments: fixed slots so the pill never changes width as the countdown ticks.
- public static readonly double LabelSlot=Math.Ceiling(new[]{"WARM","COLD","CACHE","CTX"}.Max(s=>Theme.Measure(s,Theme.Text2xs,FontWeights.SemiBold)));
- public static readonly double CacheValueSlot=Math.Ceiling(new[]{"~59m","~0:59","1h","active","expired","\u2014"}.Max(s=>Theme.Measure(s,Theme.TextSm,FontWeights.Medium)));
- public static readonly double CtxValueSlot=Math.Ceiling(new[]{"999k","9.9k","1.5m","\u2014"}.Max(s=>Theme.Measure(s,Theme.TextSm,FontWeights.Medium)));
- // Each segment: label, 4 gap, value; then 8 gap, a 1 px divider and 8 gap.
- public static readonly double SegmentsWidth=(LabelSlot+4+CacheValueSlot+17)+(LabelSlot+4+CtxValueSlot+17);
- public static readonly double WidthDip=10+SegmentsWidth+20+16+6+PctSlot+6+AuxSlot+10;
+ public static readonly double CompactWidth=10+16+6+PctSlot+10;
+ public static readonly double WidthDip=10+16+6+PctSlot+6+AuxSlot+10;
  // Alpha 1/255: invisible on the composer glass but keeps the whole pill hit-testable in a layered window.
  static readonly Brush HitBrush=MakeHit();static Brush MakeHit(){var b=new SolidColorBrush(Color.FromArgb(1,0,0,0));b.Freeze();return b;}
- readonly Ring meter=new Ring();readonly TextBlock pct,aux,cacheLabel,cacheValue,ctxLabel,ctxValue;readonly StackPanel segments;readonly Border hideCacheContext,showCacheContext;readonly PillTip cacheTipView=new PillTip(),ctxTipView=new PillTip();
- public event EventHandler CacheContextToggle;
+ readonly Ring meter=new Ring();readonly TextBlock pct,aux;
  public bool Compact;
- // Narrow footers drop the reset text first, then WARM/CTX, then the pill.
- public void SetCompact(bool value){SetWidth(value?CompactWidth:WidthDip,false);}
- public void SetWidth(double width){SetWidth(width,false);}
- public void SetWidth(double width,bool cacheContextHidden){Compact=width==CompactWidth;Theme.Show(aux,width==WidthDip);Theme.Show(segments,!cacheContextHidden&&width!=CompactWidth);Theme.Show(hideCacheContext,!cacheContextHidden&&width!=CompactWidth);Theme.Show(showCacheContext,cacheContextHidden&&width!=CompactWidth);}
- public static double Fit(double available,double scale){return Fit(available,scale,false);}
- public static double Fit(double available,double scale,bool cacheContextHidden){if(cacheContextHidden)return available>=RestoreWidth*scale?RestoreWidth:available>=CompactWidth*scale?CompactWidth:0;return available>=WidthDip*scale?WidthDip:available>=CacheWidth*scale?CacheWidth:available>=CompactWidth*scale?CompactWidth:0;}
- public static double CompactWidth{get{return 10+16+6+PctSlot+10;}}
- public static double RestoreWidth{get{return 10+16+16+6+PctSlot+10;}}
- public static double CacheWidth{get{return 10+SegmentsWidth+20+16+6+PctSlot+10;}}
- // The ghost button fills the fixed width (hover box never changes size); content is right aligned so the text keeps
- // T3's 10 px inset + 2 px gap to the model trigger.
+ // Narrow footers drop the reset text first, then hide the pill.
+ public void SetCompact(bool value){SetWidth(value?CompactWidth:WidthDip);}
+ public void SetWidth(double width){Compact=width==CompactWidth;Theme.Show(aux,width==WidthDip);}
+ public static double Fit(double available,double scale){return available>=WidthDip*scale?WidthDip:available>=CompactWidth*scale?CompactWidth:0;}
  public readonly Border Button;
- static TextBlock Slot(double width,double size,FontWeight weight,Brush fg){var t=Theme.Text("",size,weight,fg);t.TextTrimming=TextTrimming.None;t.Width=width;return t;}
- static FrameworkElement Segment(TextBlock label,TextBlock value,PillTip tip){
-  var s=new StackPanel{Orientation=Orientation.Horizontal,Background=Brushes.Transparent};label.Margin=new Thickness(0,1,4,0);s.Children.Add(label);s.Children.Add(value);
-  s.Children.Add(new Border{Width=1,Height=14,Margin=new Thickness(8,0,8,0),Background=Theme.Border,VerticalAlignment=VerticalAlignment.Center});
-  var t=Chrome.Tip(tip);ToolTipService.SetToolTip(s,t);ToolTipService.SetInitialShowDelay(s,300);ToolTipService.SetPlacement(s,PlacementMode.Top);return s;
- }
  public PillView(){
   Background=Brushes.Transparent;
   var g=new StackPanel{Orientation=Orientation.Horizontal};
   pct=Theme.Text("",Theme.TextSm,FontWeights.Medium,Theme.Foreground80);pct.TextTrimming=TextTrimming.None;pct.Margin=new Thickness(6,0,0,0);
   aux=Theme.Text("",Theme.TextSm,FontWeights.Normal,Theme.Muted);aux.Margin=new Thickness(6,0,0,0);aux.MaxWidth=AuxSlot;
-  cacheLabel=Slot(LabelSlot,Theme.Text2xs,FontWeights.SemiBold,Theme.Muted);cacheValue=Slot(CacheValueSlot,Theme.TextSm,FontWeights.Medium,Theme.Foreground80);
-  ctxLabel=Slot(LabelSlot,Theme.Text2xs,FontWeights.SemiBold,Theme.Muted);ctxValue=Slot(CtxValueSlot,Theme.TextSm,FontWeights.Medium,Theme.Foreground80);ctxLabel.Text="CTX";
-  segments=new StackPanel{Orientation=Orientation.Horizontal};segments.Children.Add(Segment(cacheLabel,cacheValue,cacheTipView));segments.Children.Add(Segment(ctxLabel,ctxValue,ctxTipView));
-  hideCacheContext=CacheContextButton("−","Hide WARM and CTX");showCacheContext=CacheContextButton("+","Show WARM and CTX");
-  hideCacheContext.MouseLeftButtonUp+=(s,e)=>{e.Handled=true;var h=CacheContextToggle;if(h!=null)h(this,EventArgs.Empty);};
-  showCacheContext.MouseLeftButtonUp+=(s,e)=>{e.Handled=true;var h=CacheContextToggle;if(h!=null)h(this,EventArgs.Empty);};
-  g.Children.Add(segments);g.Children.Add(hideCacheContext);g.Children.Add(showCacheContext);g.Children.Add(meter);g.Children.Add(pct);g.Children.Add(aux);
+  g.Children.Add(meter);g.Children.Add(pct);g.Children.Add(aux);
   g.HorizontalAlignment=HorizontalAlignment.Right;
   Button=new Border{CornerRadius=new CornerRadius(8),Background=HitBrush,Padding=new Thickness(10,0,10,0),Cursor=Cursors.Arrow,Child=g};
   Child=Button;Theme.Crisp(this);
   // T3 (Chromium) draws composer text with grayscale AA, and a per-pixel-alpha window cannot use ClearType anyway.
   TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);RenderOptions.SetClearTypeHint(this,ClearTypeHint.Auto);
  }
- static Border CacheContextButton(string label,string tip){var t=Theme.Text(label,Theme.TextSm,FontWeights.Medium,Theme.Muted);t.HorizontalAlignment=HorizontalAlignment.Center;t.VerticalAlignment=VerticalAlignment.Center;var b=new Border{Width=16,Height=18,Margin=new Thickness(2,0,2,0),CornerRadius=new CornerRadius(4),Background=Brushes.Transparent,Cursor=Cursors.Hand,Child=t,ToolTip=tip};return b;}
  public void Apply(PillModel m,bool hover,bool open){
   Button.Background=hover||open?Theme.Accent:HitBrush;
   bool numeric=m.Left.HasValue;Theme.Show(pct,numeric);
@@ -126,11 +79,6 @@ public sealed class PillView:Border {
    case PillState.Awaiting:case PillState.NoData:case PillState.Loading:pb=Theme.Muted;break;
   }
   meter.Set(m.Fraction,fill);Theme.Set(pct,m.Pct);Theme.Set(pct,pb);Theme.Set(aux,m.Aux);Theme.Set(aux,ab);
-  Theme.Set(cacheLabel,m.CacheLabel);Theme.Set(cacheLabel,m.CacheTone=="warm"?Theme.Primary:Theme.Muted);
-  Theme.Set(cacheValue,m.CacheValue);Theme.Set(cacheValue,m.CacheTone=="warm"?Theme.Foreground80:Theme.Muted);
-  Brush ctx=m.CtxTone=="error"?Theme.ErrorForeground:m.CtxTone=="warning"?Theme.WarningForeground:(Brush)Theme.Muted;
-  Theme.Set(ctxLabel,ctx);Theme.Set(ctxValue,m.CtxValue);Theme.Set(ctxValue,m.CtxTone==""?(m.CtxValue=="\u2014"?Theme.Muted:Theme.Foreground80):ctx);
-  cacheTipView.Set(m.CacheTitle,m.CacheLine,m.CacheNote);ctxTipView.Set(m.CtxTitle,m.CtxLine,"");
  }
 }
 
@@ -163,7 +111,7 @@ public static class Chrome {
 
 public sealed class PillWindow:Window,IUsageUi {
  public bool KeyboardOpen;DataCore data;T3Window tracker;T3Driver driver;Board popover;IntPtr handle;
- readonly PillView view=new PillView();readonly PillTip tipView=new PillTip();ToolTip tip;ContextMenu menu;bool cacheContextHidden;
+ readonly PillView view=new PillView();readonly PillTip tipView=new PillTip();ToolTip tip;ContextMenu menu;
  DispatcherTimer minute,warm,trim;bool loaded,hover,placed;PillModel model=new PillModel();string modelKey="",pickerName="";bool pickerExpanded;int lx,ly,lw,lh;
  System.Windows.Forms.NotifyIcon tray;System.Drawing.Icon trayIcon;string trayKey="";DateTime hiddenAt=DateTime.MinValue;
  // Measurement switches: T3USAGE_RENDER=hw|sw picks the WPF render path, T3USAGE_NOTRIM=1 disables working-set trimming.
@@ -176,7 +124,6 @@ public sealed class PillWindow:Window,IUsageUi {
   // Small per-pixel-alpha window: T3's composer is translucent glass, so the pill must show it through, as T3's own ghost buttons do.
   AllowsTransparency=true;Background=Brushes.Transparent;Width=PillView.WidthDip;Height=28;Content=view;FontFamily=Theme.Font;Theme.Crisp(this);
   var b=view.Button;
-  view.CacheContextToggle+=(s,e)=>{cacheContextHidden=!cacheContextHidden;Position();ApplyView();};
   tip=Chrome.Tip(tipView);ToolTipService.SetToolTip(b,tip);ToolTipService.SetInitialShowDelay(b,500);ToolTipService.SetBetweenShowDelay(b,200);ToolTipService.SetPlacement(b,PlacementMode.Top);
   b.MouseEnter+=(s,e)=>{hover=true;ApplyView();};b.MouseLeave+=(s,e)=>{hover=false;ApplyView();};
   b.MouseLeftButtonUp+=(s,e)=>{e.Handled=true;TogglePopover();};
@@ -193,8 +140,9 @@ public sealed class PillWindow:Window,IUsageUi {
   new WindowInteropHelper(this).EnsureHandle();
   popover=new Board(data,tracker,driver);popover.HiddenByUser+=(s,e)=>{hiddenAt=DateTime.UtcNow;ApplyView();ScheduleTrim(15);};
   data.SnapshotChanged+=OnDataThread;tracker.StateChanged+=OnTracker;
-  minute=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(1)};
-  minute.Tick+=(s,e)=>{data.RefreshActive();Refresh();popover.MinuteTick();};minute.Start();
+  // With WARM/CTX removed, no 1-second timer is needed; 60s updates the reset countdown minutes calmly.
+  minute=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(60)};
+  minute.Tick+=(s,e)=>{Refresh();popover.MinuteTick();};minute.Start();
   warm=new DispatcherTimer(DispatcherPriority.ApplicationIdle){Interval=TimeSpan.FromSeconds(3)};warm.Tick+=(s,e)=>{warm.Stop();try{popover.Prewarm();}catch(Exception ex){Log.Error("Prewarm",ex);}ScheduleTrim(5);};warm.Start();
   Refresh();Position();
  }
@@ -208,6 +156,9 @@ public sealed class PillWindow:Window,IUsageUi {
   bool selectionChanged=state.PickerName!=pickerName;
   bool closed=pickerExpanded&&!state.PickerExpanded;
   pickerName=state.PickerName;pickerExpanded=state.PickerExpanded;
+  bool nativePick=driver==null||!driver.IsRecentlyActive;
+  if(closed&&nativePick)data.ClearSelectedModel();
+  else if(selectionChanged&&nativePick)data.NotifyPickerName(state.PickerName);
   if(selectionChanged||closed)data.RefreshActive();
   Position();Refresh();popover.TrackerChanged();
  }
@@ -229,8 +180,8 @@ public sealed class PillWindow:Window,IUsageUi {
   if(!s.Found||!s.Visible||s.PickerRect.IsEmpty){if(IsVisible)Hide();placed=false;return;}
   double scale=(s.Dpi==0?96:s.Dpi)/96.0;
   double available=s.PickerRect.Left-2-s.PillLeftBoundary;
-  double desired=PillView.Fit(available,scale,cacheContextHidden);
-  if(desired==0){if(IsVisible)Hide();placed=false;return;}view.SetWidth(desired,cacheContextHidden);
+  double desired=PillView.Fit(available,scale);
+  if(desired==0){if(IsVisible)Hide();placed=false;return;}view.SetWidth(desired);
   int h=(int)Math.Round(s.PickerRect.Height),w=(int)Math.Round(desired*scale),x=(int)Math.Round(s.PickerRect.Left)-2-w,y=(int)Math.Round(s.PickerRect.Top);
   if(!placed||x!=lx||y!=ly||w!=lw||h!=lh){
    double dw=w/scale,dh=h/scale;if(Width!=dw)Width=dw;if(Height!=dh)Height=dh;
@@ -240,8 +191,13 @@ public sealed class PillWindow:Window,IUsageUi {
   T3Window.KeepAbove(handle,s.Hwnd);
  }
  void ShowMenu(){
-  if(menu==null){menu=Chrome.Menu();menu.Items.Add(Chrome.Item("Refresh",()=>data.Refresh()));menu.Items.Add(Chrome.Item("Open T3 model picker",()=>popover.OpenNativePicker()));menu.Items.Add(Chrome.Line());}
-  menu.Items.Clear();menu.Items.Add(Chrome.Item("Refresh",()=>data.Refresh()));menu.Items.Add(Chrome.Item("Open T3 model picker",()=>popover.OpenNativePicker()));menu.Items.Add(Chrome.Item(cacheContextHidden?"Show WARM and CTX":"Hide WARM and CTX",()=>{cacheContextHidden=!cacheContextHidden;Position();ApplyView();}));menu.Items.Add(Chrome.Line());menu.Items.Add(Chrome.Item("Quit Batereai",()=>Application.Current.Shutdown()));
+  if(menu==null){
+   menu=Chrome.Menu();
+   menu.Items.Add(Chrome.Item("Refresh",()=>System.Threading.ThreadPool.QueueUserWorkItem(_=>{Antigravity.RefreshNow();data.Refresh();})));
+   menu.Items.Add(Chrome.Item("Open T3 model picker",()=>popover.OpenNativePicker()));
+   menu.Items.Add(Chrome.Line());
+   menu.Items.Add(Chrome.Item("Quit Batereai",()=>Application.Current.Shutdown()));
+  }
   if(tip.IsOpen)tip.IsOpen=false;menu.PlacementTarget=view.Button;menu.Placement=PlacementMode.MousePoint;menu.IsOpen=true;
  }
  public void TogglePopover(){

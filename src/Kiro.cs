@@ -21,9 +21,29 @@ public static class Kiro {
  static double Percent(Match m){var inv=CultureInfo.InvariantCulture;double u,t;
   if(double.TryParse(m.Groups[1].Value.Replace(",",""),NumberStyles.Number,inv,out u)&&double.TryParse(m.Groups[2].Value.Replace(",",""),NumberStyles.Number,inv,out t)&&t>0)return Math.Round(u*100/t,2);
   return double.Parse(m.Groups[3].Value,inv);}
+ static bool IsEnabled(){
+  try{
+   string home=Antigravity.Home;
+   string sp=Path.Combine(home,"userdata","settings.json");
+   if(File.Exists(sp)){
+    var instances=(DataCore.Read(sp)??new JsonObj()).GetObj("providerInstances");
+    if(instances!=null){
+     var cfg=instances.GetObj("kiro");
+     if(cfg!=null&&cfg.GetBool("enabled").HasValue)return cfg.GetBool("enabled").Value;
+    }
+   }
+   string cp=Path.Combine(home,"caches","kiro.json");
+   if(File.Exists(cp)){
+    var raw=DataCore.Read(cp)??new JsonObj();var d=raw.GetObj("data")??raw;
+    if(d.GetBool("enabled").HasValue)return d.GetBool("enabled").Value;
+    if(string.Equals(d.GetString("status"),"disabled",StringComparison.OrdinalIgnoreCase))return false;
+   }
+  }catch{}
+  return true;
+ }
  public static async Task RefreshAsync(Action complete){
  if(Interlocked.CompareExchange(ref running,1,0)!=0)return;
- try{var cached=Load();DateTime? stamp=cached==null?null:DataCore.Date(cached.GetString("checkedAt"));if(DateTime.UtcNow-attempt<TimeSpan.FromMinutes(2)||(stamp.HasValue&&DateTime.UtcNow-stamp.Value<TimeSpan.FromMinutes(3)))return;attempt=DateTime.UtcNow;
+ try{if(!IsEnabled())return;var cached=Load();DateTime? stamp=cached==null?null:DataCore.Date(cached.GetString("checkedAt"));if(DateTime.UtcNow-attempt<TimeSpan.FromMinutes(2)||(stamp.HasValue&&DateTime.UtcNow-stamp.Value<TimeSpan.FromMinutes(3)))return;attempt=DateTime.UtcNow;
  string exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Kiro-Cli","kiro-cli.exe");if(!File.Exists(exe))return;
  var si=new ProcessStartInfo(exe,"chat --no-interactive /usage"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Log.DirectoryPath};Directory.CreateDirectory(Log.DirectoryPath);
  using(var p=Process.Start(si)){var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();var exited=Task.Run(()=>p.WaitForExit(60000));

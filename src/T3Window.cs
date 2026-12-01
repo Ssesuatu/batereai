@@ -57,7 +57,7 @@ public sealed class T3Window:IDisposable {
  internal Action UiaProbe;internal volatile int UiaCompletions;AutomationElement document,composer,blocker;bool reading;int generation;
  async void Validate(bool readUrl){
   Publish();if(Paused||reading||hwnd==IntPtr.Zero)return;
-  reading=true;bool retry=false;int gen=generation;IntPtr target=hwnd;var cached=picker;var doc=document;var comp=composer;var block=blocker;
+  reading=true;bool retry=false;int gen=generation;IntPtr target=hwnd;var cached=picker;var doc=document;var comp=composer;var block=blocker;string prevUrl=urlThread;
   try{
    var result=await UiaDeadline.Run(()=>{
     var probe=UiaProbe;if(probe!=null){probe();return new Reading{Rect=Rect.Empty,Name="probe",Url=""};}
@@ -71,16 +71,16 @@ public sealed class T3Window:IDisposable {
     }
     double boundary=double.PositiveInfinity;if(comp!=null){boundary=comp.Current.BoundingRectangle.Left+8;if(block!=null)boundary=Math.Max(boundary,block.Current.BoundingRectangle.Right+4);}
     bool exp=false;object pattern;if(p!=null&&p.TryGetCurrentPattern(ExpandCollapsePattern.Pattern,out pattern))exp=((ExpandCollapsePattern)pattern).Current.ExpandCollapseState==ExpandCollapseState.Expanded;
-    string url="";
+    string url=prevUrl;
     try{if(doc==null)doc=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Document));
-     if(doc!=null&&doc.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)){var match=Regex.Match(((ValuePattern)pattern).Current.Value??"",@"([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})/?$");url=match.Success?match.Groups[1].Value:"";}
+     if(doc!=null&&doc.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)){string raw=((ValuePattern)pattern).Current.Value??"";if(!string.IsNullOrEmpty(raw)){var match=Regex.Match(raw,@"([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})/?$");url=match.Success?match.Groups[1].Value:"";}}
     }catch{doc=null;}
     return new Reading{Picker=p,Document=doc,Composer=comp,Blocker=block,LeftBoundary=boundary,Rect=r,Name=label,Url=url,Expanded=exp};
    },2500);
    if(gen!=generation||disposed)return;
    UiaCompletions++;picker=result.Picker;document=result.Document;composer=result.Composer;blocker=result.Blocker;urlThread=result.Url;name=result.Name;expanded=result.Expanded;
    RECT wr;if(result.Picker!=null&&!result.Rect.IsEmpty&&GetWindowRect(target,out wr)){var r=result.Rect;validatedSize=new Size(wr.R-wr.L,wr.B-wr.T);leftInset=result.LeftBoundary-wr.L;offset=new Rect(r.Left-wr.L,r.Top-wr.B,r.Width,r.Height);validAt=DateTime.UtcNow;}
-  }catch(Exception e){retry=e is TimeoutException;if(gen==generation){picker=null;document=null;urlThread="";}Log.Error("UIA deadline",e);}
+  }catch(Exception e){retry=e is TimeoutException;if(gen==generation){picker=null;document=null;}Log.Error("UIA deadline",e);}
   finally{reading=false;if(!disposed){Publish();if(retry){var retryOperation=worker.BeginInvoke(new Action(()=>Validate(false)),DispatcherPriority.Background);}}}
  }
  void Publish(){RECT rr;bool found=hwnd!=IntPtr.Zero&&GetWindowRect(hwnd,out rr);Rect wr=Rect.Empty,pr=Rect.Empty;bool visible=false;uint dpi=96;if(found){GetWindowRect(hwnd,out rr);wr=rr.ToRect();int cloak;DwmGetWindowAttribute(hwnd,14,out cloak,4);visible=IsWindowVisible(hwnd)&&!IsIconic(hwnd)&&cloak==0;dpi=GetDpiForWindow(hwnd);if(!offset.IsEmpty&&validatedSize==wr.Size&&DateTime.UtcNow-validAt<TimeSpan.FromSeconds(2))pr=new Rect(wr.Left+offset.Left,wr.Bottom+offset.Top,offset.Width,offset.Height);}

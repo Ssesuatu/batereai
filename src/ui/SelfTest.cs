@@ -52,16 +52,6 @@ public static class UiSelfTest {
  static void ExtraStates(string dir){
   var model=PillModel.From(Synthetic(5,PillState.Warning),true,DateTime.UtcNow);var v=new PillView{Width=PillView.CompactWidth,Height=28};v.SetCompact(true);v.Apply(model,false,false);
   var host=new Border{Background=Theme.Composer,Padding=new Thickness(16),Child=v};Save(Render(host,PillView.CompactWidth+32,60,96),Path.Combine(dir,"pill-compact.png"));
-  // Middle width: WARM/CTX kept, reset text dropped.
-  var cm=PillModel.From(WithCache(new CacheState(false,DateTime.UtcNow.AddMinutes(4.2),300000,true,84630,258400)),true,DateTime.UtcNow);var c=new PillView{Width=PillView.CacheWidth,Height=28};c.SetWidth(PillView.CacheWidth);c.Apply(cm,false,false);
-  var ch=new Border{Background=Theme.Composer,Padding=new Thickness(16),Child=c};Save(Render(ch,PillView.CacheWidth+32,60,96),Path.Combine(dir,"pill-cache-narrow.png"));
-  // Segment tooltips as they render on hover.
-  var tips=new StackPanel{Background=Theme.Page};
-  foreach(var tm in new[]{cm,PillModel.From(WithCache(new CacheState(false,DateTime.UtcNow.AddMinutes(42),3600000,false,64200,200000)),true,DateTime.UtcNow)}){
-   var a=new PillTip();a.Set(tm.CacheTitle,tm.CacheLine,tm.CacheNote);var b=new PillTip();b.Set(tm.CtxTitle,tm.CtxLine,"");
-   foreach(var t in new[]{a,b})tips.Children.Add(new Border{Background=Theme.Popover,BorderBrush=Theme.Border,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(10,6,10,6),Margin=new Thickness(16,8,16,8),HorizontalAlignment=HorizontalAlignment.Left,Child=t});
-  }
-  Theme.Crisp(tips);tips.Measure(new Size(420,1000));Save(Render(tips,420,Math.Ceiling(tips.DesiredSize.Height),96),Path.Combine(dir,"pill-cache-tooltips.png"));
  }
  static Snapshot WithCache(CacheState c){var s=Synthetic(5,PillState.Normal);return new Snapshot(s.Providers,s.Active,s.LastModels,c);}
  // ---------- synthetic data ----------
@@ -124,16 +114,6 @@ public static class UiSelfTest {
   cases.Add(Tuple.Create("stale",PillModel.From(Synthetic(5,PillState.Stale),true,DateTime.UtcNow),false,false));
   cases.Add(Tuple.Create("no data",PillModel.From(Synthetic(5,PillState.NoData),true,DateTime.UtcNow),false,false));
   cases.Add(Tuple.Create("loading",PillModel.From(Synthetic(5,PillState.Normal),false,DateTime.UtcNow),false,false));
-  // v2 WARM/CTX states.
-  var now=DateTime.UtcNow;
-  cases.Add(Tuple.Create("warm claude",PillModel.From(WithCache(new CacheState(false,now.AddMinutes(42.5),3600000,false,64200,200000)),true,now),false,false));
-  cases.Add(Tuple.Create("warm estimated",PillModel.From(WithCache(new CacheState(false,now.AddMinutes(4.2),300000,true,84630,258400)),true,now),false,false));
-  cases.Add(Tuple.Create("last minute",PillModel.From(WithCache(new CacheState(false,now.AddSeconds(37),300000,true,84630,258400)),true,now),false,false));
-  cases.Add(Tuple.Create("cold",PillModel.From(WithCache(new CacheState(false,now.AddMinutes(-3),300000,true,84630,258400)),true,now),false,false));
-  cases.Add(Tuple.Create("running",PillModel.From(WithCache(new CacheState(true,null,null,false,120000,200000)),true,now),false,false));
-  cases.Add(Tuple.Create("ctx 85%",PillModel.From(WithCache(new CacheState(false,now.AddMinutes(3),300000,true,170000,200000)),true,now),false,false));
-  cases.Add(Tuple.Create("ctx 93%",PillModel.From(WithCache(new CacheState(false,now.AddMinutes(3),300000,true,186000,200000)),true,now),false,false));
-  cases.Add(Tuple.Create("no cache data",PillModel.From(WithCache(new CacheState(false,null,null,false,null,null)),true,now),false,false));
   foreach(var c in cases){
    var line=new DockPanel{Height=44,Background=Theme.Composer,Margin=new Thickness(0,0,0,1)};
    var name=Theme.Text(c.Item1+" \u2192 "+c.Item2.State,Theme.TextXs,FontWeights.Normal,Theme.Muted);name.Width=150;name.Margin=new Thickness(12,0,0,0);DockPanel.SetDock(name,Dock.Left);line.Children.Add(name);

@@ -29,6 +29,7 @@ $refs += @('WindowsBase.dll','PresentationCore.dll','PresentationFramework.dll',
 $src = @(Get-ChildItem (Join-Path $root 'src') -Filter *.cs -Recurse | Where-Object Name -ne 'AssemblyInfo.cs' | ForEach-Object FullName) + $infoGen
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /langversion:5 /utf8output `
+    "/resource:$root\assets\antigravity.png,antigravity.png" `
     "/win32manifest:$manifestGen" "/win32icon:$root\assets\batereai.ico" "/out:$Out\Batereai.exe" $refs $src
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

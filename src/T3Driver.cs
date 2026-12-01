@@ -2,12 +2,22 @@ using System; using System.Diagnostics; using System.Threading; using System.Win
     [ThreadStatic]static Stopwatch operationClock;static void CheckDeadline(){if(operationClock!=null&&operationClock.ElapsedMilliseconds>=2500)throw new TimeoutException("UIA operation expired");}
     readonly T3Window tracker;
     readonly System.Threading.SemaphoreSlim serial = new System.Threading.SemaphoreSlim(1,1);
+    volatile bool busy;
+    long lastCompletedTicks;
+    public bool IsRecentlyActive {
+        get {
+            if (busy) return true;
+            long ticks = Interlocked.Read(ref lastCompletedTicks);
+            return ticks != 0 && (DateTime.UtcNow.Ticks - ticks) < TimeSpan.FromMilliseconds(1500).Ticks;
+        }
+    }
     public T3Driver(T3Window window){tracker=window;}
     public async System.Threading.Tasks.Task<string> RunAsync(string op,string provider,string model,string optLabel,string optValue){
         await serial.WaitAsync().ConfigureAwait(false);
+        busy=true;
         try {tracker.Paused=true;return await UiaDeadline.Run(()=>{operationClock=Stopwatch.StartNew();return Exec(op,provider,model,optLabel,optValue);},2500).ConfigureAwait(false);}
         catch(Exception e){Log.Error("Driver",e);return "error:"+e.Message;}
-        finally{tracker.Paused=false;serial.Release();}
+        finally{Interlocked.Exchange(ref lastCompletedTicks,DateTime.UtcNow.Ticks);busy=false;tracker.Paused=false;serial.Release();}
     }
     AutomationElement Root(){return tracker.Current.Hwnd==IntPtr.Zero?null:AutomationElement.FromHandle(tracker.Current.Hwnd);}
     static AutomationElement Wait(Func<AutomationElement> f, int ms) {
@@ -33,8 +43,17 @@ using System; using System.Diagnostics; using System.Threading; using System.Win
         return null;
     }
 
-    static bool LabelMatch(string name, string label) {
+    internal static bool LabelMatch(string name, string label) {
         return name == label || name.StartsWith(label + " ", StringComparison.Ordinal) || name.StartsWith(label + ":", StringComparison.Ordinal);
+    }
+
+    internal static bool RowMatch(string name, string model, string provider) {
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(model) || string.IsNullOrEmpty(provider)) return false;
+        string prefix = model + " , " + provider;
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        if (name.Length == prefix.Length) return true;
+        char next = name[prefix.Length];
+        return next == ' ' || next == ',' || next == '\u00B7';
     }
 
     static ExpandCollapsePattern Picker(AutomationElement root) {
@@ -104,7 +123,8 @@ using System; using System.Diagnostics; using System.Threading; using System.Win
             var popup = OpenPicker(root, out ec);
             if (popup == null) return "error:T3 model picker did not open";
 
-            var rail = FindIn(popup, ControlType.Button, n => LabelMatch(n, provider));
+            var rail = FindIn(popup, ControlType.Button, n => n == provider)
+                ?? FindIn(popup, ControlType.Button, n => LabelMatch(n, provider));
             if (rail == null) return "error:" + provider + " is not in the T3 model picker";
             if (rail.Current.Name.StartsWith(provider + ":", StringComparison.Ordinal)) return "unavailable:" + rail.Current.Name;
             object tp;
@@ -113,8 +133,7 @@ using System; using System.Diagnostics; using System.Threading; using System.Win
                 Thread.Sleep(35);
             }
 
-            string rowPrefix = model + " , " + provider;
-            Func<AutomationElement> findRow = () => FindIn(popup, ControlType.ListItem, n => n.StartsWith(rowPrefix, StringComparison.Ordinal));
+            Func<AutomationElement> findRow = () => FindIn(popup, ControlType.ListItem, n => RowMatch(n, model, provider));
             var row = Wait(findRow, 650);
             if (row == null) {
                 // Long lists are virtualized: filter with T3's own search field.

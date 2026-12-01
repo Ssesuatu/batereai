@@ -31,7 +31,7 @@ public static class BoardStyle {
  // Card min 300 DIP (1 px border each side), gap 14, grid padding 16; sections inset 14 px.
  // Model list sits in a rounded inset (8 px margin), rows 30 px with 3 px margin and 6 px padding:
  // name | 10 | 36 px mini meter | 10 | 34 px percent, 4 rows visible then the list scrolls.
- public const double CardWidth=300,Gap=14,Pad=16,TitleHeight=64,StatusHeight=30,Side=14,ModelRow=30,Mini=32,PctSlot=34,ColGap=10,VisibleModels=4,
+ public const double CardWidth=300,Gap=14,Pad=16,TitleHeight=64,StatusHeight=30,Side=14,ModelRow=26,Mini=32,PctSlot=34,ColGap=9,VisibleModels=4,
   InsetMargin=6,RowMargin=2,RowPad=6,ChipWidth=50,ChipGap=2;
  public const double CardContent=CardWidth-2-2*Side;
  public static double ModelName{get{return CardWidth-2-2*InsetMargin-2*RowMargin-2*RowPad-2*ColGap-Mini-PctSlot;}}
@@ -217,7 +217,7 @@ public sealed class Board:Window {
  static double ChromeH{get{return BoardStyle.TitleHeight+BoardStyle.StatusHeight+2;}}
  const double ChromeW=2,MinScale=0.5;
  readonly Border chrome;readonly Grid root;double userW,userH;readonly ScaleTransform scale=new ScaleTransform(1,1);
- readonly Ellipse nowDot;readonly TextBlock nowText;readonly Run nowLead=new Run(),nowModel=new Run(),nowMeta=new Run();readonly Border nowBox;readonly StackPanel center;
+ readonly Ellipse nowDot;readonly TextBlock nowText;readonly Run nowLead=new Run(),nowModel=new Run(),nowMeta=new Run();readonly Border nowBox,nowSep;readonly StackPanel center;
  readonly Clickable refreshBtn,pinBtn,closeBtn,launchBtn,addBtn,undoBtn,fitBtn;readonly System.Windows.Shapes.Path pinIcon,refreshIcon;readonly Gauge refreshGauge;readonly TextBlock pinTipText,refreshTipText,statusLeft,statusRight;
  readonly ScrollViewer scroll;readonly Grid grid=new Grid();readonly ScaleTransform gridScale=new ScaleTransform(1,1);
  // Fit data of one card: height without its model list (Base) and how many model rows it has.
@@ -268,7 +268,10 @@ public sealed class Board:Window {
   Grid.SetColumn(right,2);td.Children.Add(right);
   var appIcon=AppIcon(20);if(appIcon!=null){appIcon.Margin=new Thickness(0,0,8,0);DockPanel.SetDock(appIcon,Dock.Left);left.Children.Add(appIcon);}
   var tt=Theme.Text("Batereai",Theme.TextSm,FontWeights.SemiBold,Theme.Foreground);tt.TextTrimming=TextTrimming.None;DockPanel.SetDock(tt,Dock.Left);left.Children.Add(tt);
-  var sep=new Border{Width=1,Height=16,Background=Theme.Border,Margin=new Thickness(14,0,14,0),VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(sep,Dock.Left);left.Children.Add(sep);
+  var verTxt=Theme.Text(AppVersion(),Theme.Text2xs,FontWeights.Medium,Theme.Muted);verTxt.TextTrimming=TextTrimming.None;
+  var verBadge=new Border{Background=BoardStyle.B(0x14FFFFFF),BorderBrush=BoardStyle.B(0x24FFFFFF),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5),Padding=new Thickness(5,1,5,1),Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center,Child=verTxt};
+  DockPanel.SetDock(verBadge,Dock.Left);left.Children.Add(verBadge);
+  var sep=new Border{Width=1,Height=16,Background=Theme.Border,Margin=new Thickness(12,0,12,0),VerticalAlignment=VerticalAlignment.Center};nowSep=sep;DockPanel.SetDock(sep,Dock.Left);left.Children.Add(sep);
   nowBox=new Border{Background=Theme.Accent,CornerRadius=new CornerRadius(8),Padding=new Thickness(10,5,11,5),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
   var now=new DockPanel();
   nowDot=new Ellipse{Width=7,Height=7,Fill=BoardStyle.Ok,Margin=new Thickness(0,0,8,0),VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(nowDot,Dock.Left);now.Children.Add(nowDot);
@@ -341,9 +344,20 @@ public sealed class Board:Window {
   if(!string.IsNullOrEmpty(detail))foreach(var line in detail.Split('\n')){var d=Theme.Text(line,Theme.TextXs,FontWeights.Normal,Theme.Muted);d.TextTrimming=TextTrimming.None;d.Margin=new Thickness(0,2,0,0);sp.Children.Add(d);}
   var t=Chrome.Tip(sp);t.Placement=PlacementMode.Bottom;t.VerticalOffset=6;ToolTipService.SetToolTip(e,t);ToolTipService.SetInitialShowDelay(e,delay);
  }
+ static string AppVersion(){
+  try{
+   var a=(System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(Board).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+   if(a!=null&&!string.IsNullOrEmpty(a.InformationalVersion))return "v"+a.InformationalVersion.TrimStart('v','V');
+   var v=typeof(Board).Assembly.GetName().Version;
+   if(v!=null)return "v"+v.Major+"."+v.Minor+"."+v.Build;
+  }catch{}
+  return "";
+ }
  static FrameworkElement AppIcon(double size){
   try{
-   string f=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"batereai.ico");if(!System.IO.File.Exists(f))return null;
+   string f=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"batereai.ico");
+   if(!System.IO.File.Exists(f))f=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Board).Assembly.Location)??"","batereai.ico");
+   if(!System.IO.File.Exists(f))return null;
    var dec=new IconBitmapDecoder(new Uri(f),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
    var frame=dec.Frames.OrderBy(x=>Math.Abs(x.PixelWidth-64)).First();
    var img=new Image{Source=frame,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);return img;
@@ -413,7 +427,8 @@ public sealed class Board:Window {
   if(winW<=0||winH<=0)return;fitSize=new Size(winW,winH);
   double availW=Math.Max(100,winW-ChromeW-2*BoardStyle.Pad),availH=Math.Max(100,winH-ChromeH-2*BoardStyle.Pad);
   // The model in use hides when the toolbar sides get too narrow for it.
-  Theme.Show(nowBox,(winW-ChromeW-28-(strip.Children.Count*Slot+BoardStyle.ChipWidth+14))/2>=290);
+  bool showNow=(winW-ChromeW-28-(strip.Children.Count*Slot+BoardStyle.ChipWidth+14))/2>=315;
+  Theme.Show(nowSep,showNow);Theme.Show(nowBox,showNow);
   var list=FitOrder();
   if(list.Count==0){
    gridScale.ScaleX=gridScale.ScaleY=1;fitScale=1;grid.Width=availW;grid.Height=double.NaN;Columns=1;
@@ -905,6 +920,10 @@ public sealed class Board:Window {
   var names=new StackPanel{VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(names,2);hg.Children.Add(names);
   var label=Theme.Text(p.Label,Theme.TextSm,FontWeights.SemiBold,Theme.Foreground);
   var titleLine=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+  string planNow=DataCore.PlanOf(p.Id);string account=DataCore.AccountOf(p.Id);
+  if(active&&!string.IsNullOrEmpty(account)){
+   titleLine.Children.Add(new Ellipse{Width=6,Height=6,Fill=BoardStyle.Ok,Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center});
+  }
   titleLine.Children.Add(label);
   var sub=new TextBlock{FontFamily=Theme.Font,FontSize=Theme.Text2xs,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,1,0,0)};
   string subText;
@@ -912,11 +931,14 @@ public sealed class Board:Window {
   else{subText=string.IsNullOrEmpty(modelName)?"":("Last used: "+modelName);}
   if(stale)subText+=" \u00B7 stale (older than 30 minutes)";
   names.Children.Add(titleLine);
-  if(subText!="")names.Children.Add(sub);
-  string planNow=DataCore.PlanOf(p.Id);string account=DataCore.AccountOf(p.Id);
   if(!string.IsNullOrEmpty(account)){
    var line=Theme.Text(account,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);line.TextTrimming=TextTrimming.CharacterEllipsis;line.Margin=new Thickness(0,1,0,0);
    names.Children.Add(line);subText+=" \u00B7 "+account;
+  }else if(active){
+   names.Children.Add(sub);
+  }else if(!string.IsNullOrEmpty(modelName)){
+   var line=Theme.Text("Last: "+modelName,Theme.Text2xs,FontWeights.Normal,Theme.Muted70);line.TextTrimming=TextTrimming.CharacterEllipsis;line.Margin=new Thickness(0,1,0,0);
+   names.Children.Add(line);
   }
   if(!string.IsNullOrEmpty(planNow))subText+=" \u00B7 "+planNow;
   Tip(names,p.Label,subText,700);
@@ -928,11 +950,7 @@ public sealed class Board:Window {
   enabledButton.Invoke=()=>SetEnabled(prov,!prov.Enabled,true);AutomationProperties.SetName(enabledButton,(p.Enabled?"Turn off ":"Turn on ")+p.Label);Tip(enabledButton,p.Enabled?"Provider on":"Provider off",p.Enabled?"Click to turn the provider off":"Click to turn the provider on",400);
   var percentageRow=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};percentageRow.Children.Add(big);percentageRow.Children.Add(enabledButton);
   var rightCol=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};rightCol.Children.Add(percentageRow);
-  if(!string.IsNullOrEmpty(planNow)){
-   var pt=Theme.Text(planNow,9,FontWeights.SemiBold,BoardStyle.B(0xFFC9B8F0));pt.TextTrimming=TextTrimming.None;
-   var tag=new Border{Background=BoardStyle.B(0x338C7BD1),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,3,0,0),Child=pt};
-   rightCol.Children.Add(tag);
-  }
+  if(!string.IsNullOrEmpty(planNow))rightCol.Children.Add(CardPlanBadge(planNow));
   Grid.SetColumn(rightCol,4);hg.Children.Add(rightCol);
   Tip(rightCol,head==null?p.Label:Format.Left(head),(head==null?"":(head.AwaitingRefresh?"":Format.ResetLong(head.Window,now)+"\n")+"Window: "+BoardText.RowLabel(head.Window)+"\n")+updateInfo,500);
   DockPanel.SetDock(hg,Dock.Top);dock.Children.Add(hg);
@@ -982,6 +1000,17 @@ public sealed class Board:Window {
   AutomationProperties.SetName(card,p.Label+", "+(head==null?"quota not reported":head.AwaitingRefresh?"awaiting new data":head.Left.Value+"% left")+", model "+(string.IsNullOrEmpty(modelName)?"not used yet":modelName)+(active?", in use":"")+(stale?", stale":"")+". Alt+arrow keys to move.");
   return card;
  }
+ static Border CardPlanBadge(string plan){
+  uint fg=0xFFB7B7BD,bg=0x1CFFFFFF,edge=0x2EFFFFFF;
+  switch(plan.ToLowerInvariant()){
+   case "pro":case "pro+":case "power":fg=0xFF64B5FF;bg=0x240A84FF;edge=0x440A84FF;break;
+   case "plus":fg=0xFF5CE08A;bg=0x2230D158;edge=0x4030D158;break;
+   case "ultra":case "max":fg=0xFFCBB2FF;bg=0x288C7BD1;edge=0x488C7BD1;break;
+   case "team":case "business":case "enterprise":case "api":fg=0xFFFFCC4D;bg=0x22FF9F0A;edge=0x40FF9F0A;break;
+  }
+  var pt=Theme.Text(plan,9,FontWeights.SemiBold,BoardStyle.B(fg));pt.TextTrimming=TextTrimming.None;pt.HorizontalAlignment=HorizontalAlignment.Center;
+  return new Border{Background=BoardStyle.B(bg),BorderBrush=BoardStyle.B(edge),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,1,5,1),HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,3,0,0),Child=pt};
+ }
  static TextBlock SectionLabel(string text){var t=Theme.Text(text,Theme.Text2xs,FontWeights.SemiBold,Theme.Muted);t.TextTrimming=TextTrimming.None;return t;}
  static TextBlock NumText(double size){var t=new TextBlock{FontFamily=Theme.Font,FontSize=size,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.None};Typography.SetNumeralAlignment(t,FontNumeralAlignment.Tabular);return t;}
  static Run R(string text,Brush fg,FontWeight w){return new Run(text){Foreground=fg,FontWeight=w};}
@@ -1015,7 +1044,7 @@ public sealed class Board:Window {
   var h=tracker.Current.Hwnd;if(h!=IntPtr.Zero)Native.SetForegroundWindow(h);
   driver.RunAsync("select",p.Label,m.Name??m.Slug,null,null).ContinueWith(t=>Dispatcher.BeginInvoke(new Action(()=>{
    string result=t.IsFaulted?"error:"+t.Exception.GetBaseException().Message:t.Result;
-   if(result=="ok"){data.SetSelectedModel(p.Id,m.Slug);return;}
+   if(result=="ok"){Log.Info("Select model: ok "+p.Id+"/"+m.Slug);data.SetSelectedModel(p.Id,m.Slug);return;}
    Log.Info("Select model: "+result);Notice("Could not select "+(m.Name??m.Slug)+": "+(result.StartsWith("error:")?result.Substring(6):result),true,null);
   })));
  }
@@ -1060,7 +1089,8 @@ public sealed class Board:Window {
    try{
     var server=T3Refresh.RefreshAsync(d.Home);
     var kiro=d.Current.Providers.Any(p=>p.Id=="kiro")?Kiro.RefreshAsync(d.Refresh):System.Threading.Tasks.Task.FromResult(0);
-    await System.Threading.Tasks.Task.WhenAll(server,kiro);
+    var ag=System.Threading.Tasks.Task.Run(()=>Antigravity.RefreshNow());
+    await System.Threading.Tasks.Task.WhenAll(server,kiro,ag);
    }catch(Exception e){Log.Error("Provider refresh",e);refreshFailed=true;refreshResult="Refresh failed: "+e.GetBaseException().Message;}
    finally{d.Refresh(complete);}
   });

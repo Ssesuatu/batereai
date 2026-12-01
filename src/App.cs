@@ -62,7 +62,7 @@ public static class App {
  channel.Listening();
  using(var data=new DataCore())using(var tracker=new T3Window(app.Dispatcher))using(var tray=new Forms.NotifyIcon())using(var hot=new Hotkey(()=>{if(ui is PillWindow)((PillWindow)ui).KeyboardOpen=true;if(ui!=null)ui.TogglePopover();})){
  Log.Info("Tray initialized");var pill=new PillWindow();ui=pill;ui.Bind(data,tracker,new T3Driver(tracker));Log.Info("Pill bound");Kiro.StartBackground(data.Refresh);Antigravity.StartBackground(()=>data.Refresh());
- var menu=new Forms.ContextMenuStrip();menu.Items.Add("Open usage",null,(s,e)=>ui.OpenPopover());menu.Items.Add("Refresh",null,(s,e)=>data.Refresh());
+ var menu=new Forms.ContextMenuStrip();menu.Items.Add("Open usage",null,(s,e)=>ui.OpenPopover());menu.Items.Add("Refresh",null,(s,e)=>ThreadPool.QueueUserWorkItem(_=>{Antigravity.RefreshNow();data.Refresh();}));
  string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
  var startup=new Forms.ToolStripMenuItem("Start with Windows"){CheckOnClick=true};using(var k=Registry.CurrentUser.OpenSubKey(RunKey))startup.Checked=k!=null&&k.GetValue("T3Usage")!=null;
  startup.Click+=(s,e)=>{try{using(var k=Registry.CurrentUser.CreateSubKey(RunKey)){if(startup.Checked)k.SetValue("T3Usage","\""+exe+"\" --background");else k.DeleteValue("T3Usage",false);}}catch(Exception ex){Log.Error("Startup",ex);}};menu.Items.Add(startup);menu.Items.Add("Quit",null,(s,e)=>app.Shutdown());tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(exe)??System.Drawing.SystemIcons.Information;tray.Text="Batereai";tray.ContextMenuStrip=menu;tray.DoubleClick+=(s,e)=>ui.OpenPopover();tray.Visible=true;ui.AttachTray(tray);
