@@ -40,7 +40,8 @@ flowchart LR
 | `src/Model.cs` | Snapshot types and `UsageMath` (headline percentage, ties, prompt-cache state) |
 | `src/Sqlite.cs` | Minimal read-only wrapper over `winsqlite3.dll` |
 | `src/Json.cs` | Small JSON reader and writer |
-| `src/Kiro.cs` | Runs `kiro-cli chat --no-interactive /usage` in the background and caches the result |
+| `src/Antigravity.cs` | Reads existing Antigravity credentials (read-only), refreshes OAuth tokens via `agy.exe`'s client, fetches live quota windows/email/plan tier, and caches to `%LOCALAPPDATA%\t3-usage\antigravity.json` |
+| `src/Kiro.cs` | Runs `kiro-cli chat --no-interactive /usage` in the background (when enabled) and caches the result |
 | `src/T3Window.cs` | Finds the T3 Code window and its model picker with UI Automation |
 | `src/Reliability.cs` | Dedicated UIA thread with a watchdog, so a hung T3 window cannot freeze Batereai |
 | `src/T3Driver.cs` | Drives T3's own model picker through UI Automation: opens it from the pill menu and switches the model when you click a model row on the board |
@@ -60,7 +61,7 @@ flowchart LR
    database, opened with `SQLITE_OPEN_READONLY`. Only thread metadata and token-usage fields are read.
 3. `T3Window` locates the composer's model picker through UI Automation. The pill is a layered,
    click-through-where-empty window positioned just left of the picker. It narrows in steps
-   (full → no reset text → no WARM/CTX → hidden) when space runs out.
+   (full → compact `%` without reset text → hidden) when space runs out.
 4. The board is built only while visible and rebuilt on snapshot or window changes.
 
 ## Writes

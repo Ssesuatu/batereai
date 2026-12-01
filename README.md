@@ -2,12 +2,12 @@
 
 # Batereai
 
-**Know your exact AI quota, prompt-cache timer, and context usage before you hit send.**
+**Know your exact AI model quota and reset timer before you hit send.**
 
 Batereai is a lightweight native Windows companion for [T3 Code](https://github.com/pingdotgg/t3code).
-It embeds a live status pill right beside T3 Code's composer model picker and provides a multi-account
-overview board so you can compare providers, spot exhausted pools, and switch to an account or model
-that still has room.
+It embeds a sleek live quota pill right beside T3 Code's composer model picker and provides a
+multi-account overview board so you can compare providers, check subscription plans and account
+emails, spot exhausted pools, and switch to an account or model that still has room.
 
 ---
 
@@ -15,35 +15,31 @@ that still has room.
 
 ### 1. Live Composer Pill (inside T3 Code)
 
-![Batereai composer pill inside T3 Code](docs/pill.png)
+![Batereai composer pill states](docs/pill-states.png)
 
-Batereai anchors a translucent pill directly to the left of T3 Code's model picker via Windows UI
-Automation — following window moves, resizes, and DPI changes without stealing focus. Everything on
-the pill reflects **the exact provider and model currently selected in the active thread**:
+Batereai anchors a translucent ghost-button pill directly to the left of T3 Code's model picker via
+Windows UI Automation — following window moves, resizes, and DPI changes without stealing focus.
+Everything on the pill reflects **the exact provider and model currently selected in the active
+thread**:
 
-- **Prompt-cache warmth (`WARM` / `COLD` / `CACHE`)** — shows a live countdown (`42m`, `0:37`) when
-  the provider reports `promptCacheExpiresAt` (such as Claude), an estimated `~5m` window (`~4m`) when
-  a provider only reports cached token counts, `WARM active` while a turn is streaming, or
-  `COLD expired` once the cache expires so you know before sending an uncached turn.
-- **Context window usage (`CTX`)** — displays conversation token usage (`64k`, `509k`, `1.5m`) and
-  shifts to amber at **80%** and red at **90%** of the model's context limit.
-- **Model-specific quota & reset countdown** — shows a circular ring, remaining percentage, and time
-  until reset (`↻ 3h 51m`). When a provider enforces multiple rate-limit windows (for example
-  `5-hour` + `Weekly`, or separate `Gemini`, `Claude & GPT`, and `Argon` pools on Antigravity),
-  Batereai automatically displays **the most restrictive window that applies to the selected model**:
+- **Model-specific quota ring, percentage & reset countdown** — displays a circular ring, remaining
+  percentage, and time until reset (`↻ 2h 13m`). When a provider enforces multiple rate-limit
+  windows (for example `5-hour` + `Weekly`, or separate `Gemini`, `Claude & GPT`, and `Argon` /
+  `Carbon` / `Neon` pools on Antigravity), Batereai automatically displays **the most restrictive
+  window that applies to the selected model**:
   - **Green (`60–100%`)**, **Yellow (`30–59%`)**, **Orange (`11–29%`)**, **Red (`0–10%`)**
   - **`stale`** (grey ring + amber label) when quota data is older than 30 minutes; **`awaiting`**
-    once a reset timestamp has passed and T3 Code has not fetched fresh numbers yet.
+    once a reset timestamp has passed and fresh numbers have not arrived yet.
+- **Instant model sync** — updates immediately when you switch models from either the Board or T3
+  Code's native picker.
 
 **Pill interactions:**
-- **Hover any segment** (`WARM`/`COLD`, `CTX`, or the quota meter) to see exact clock reset/expiry
-  times, cache lifetime, `used / max` token counts, and data age.
+- **Hover** to see the active provider and model, active quota window, exact clock reset time, and
+  data age.
 - **Left-click** the pill to open or close the Board.
-- **Click `−` / `+`** (or right-click → **Hide/Show WARM and CTX**) to collapse the pill to a compact
-  quota-only badge. When the T3 Code window narrows, the pill also steps down automatically
-  (*full → hides reset timer → hides WARM/CTX → hides cleanly before colliding*).
-- **Right-click** for quick actions: **Refresh**, **Open T3 model picker**, **Hide/Show WARM and CTX**,
-  and **Quit Batereai**.
+- **Automatic responsive narrowing** — when the T3 Code window narrows, the pill drops the reset
+  timer (`compact %`) and hides cleanly before colliding with composer buttons.
+- **Right-click** for quick actions: **Refresh**, **Open T3 model picker**, and **Quit Batereai**.
 
 ---
 
@@ -59,11 +55,15 @@ accounts of the same provider**:
   (`● Gemini 4 Carbon · High · Ultra`, or an **Open T3 Code** launch button when T3 Code is closed),
   alongside one circular battery gauge per enabled provider for instant visual comparison. Click any
   ring to jump to its card, or drag rings to reorder.
-- **Every quota window & per-model availability** — each card breaks down all rate-limit pools
-  (`Session · 5h`, `Weekly`, `Monthly`, `Credits · monthly`, and model-family pools) with color-coded
-  bars and reset timers, plus a collapsible **Model** list showing **each individual model's effective
-  remaining `%`**. Depleted (`0%`) models dim automatically while models backed by another pool on the
-  same account remain highlighted.
+- **Every quota window, account email, plan badge & per-model availability** — each card shows the
+  account email and subscription tier badge (`Ultra`, `Pro`, `Plus`, `Free`, etc.), breaks down all
+  rate-limit pools (`Session · 5h`, `Weekly`, `Monthly`, `Credits · monthly`, and model-family
+  pools) with color-coded bars and reset timers, plus a collapsible **Model** list showing **each
+  individual model's effective remaining `%`**. Depleted (`0%`) models dim automatically while
+  models backed by another pool on the same account remain highlighted.
+- **Live Antigravity quota recovery (T3 Code 0.1.13+)** — automatically restores live Antigravity
+  quota windows, reset timers, emails, and plan tiers using the existing credentials T3 Code keeps
+  for your Antigravity accounts (read-only), refreshed in the background every two minutes.
 - **One-click model & account switching** — click any model row on any enabled card to switch T3 Code's
   composer picker directly to that provider and model. The active card is outlined in blue with an
   **`in use`** badge on the current model.
@@ -154,14 +154,15 @@ skipped on headless CI runners.
 
 ## How it works
 
-| Signal / Action | Local source |
+| Signal / Action | Source |
 | :--- | :--- |
 | Provider quota windows & model lists | `~/.t3/caches/*.json` written by T3 Code (or `%T3CODE_HOME%`) |
+| Live Antigravity quota, email & plan tier | Read-only credentials in `~/.t3/userdata/providers/antigravity/*/antigravity-acp`, queried directly against Google's Cloud Code Assist quota API and cached in `%LOCALAPPDATA%\t3-usage\antigravity.json` |
 | Provider enabled/disabled state | `~/.t3/userdata/settings.json` (backed up to `.t3usage.bak` before toggle writes) |
-| Active thread, prompt-cache TTL & context tokens | T3 Code's local SQLite database opened `SQLITE_OPEN_READONLY` via `winsqlite3.dll` |
+| Active thread & selected model | T3 Code's local SQLite database opened `SQLITE_OPEN_READONLY` via `winsqlite3.dll`, combined with instant picker tracking |
 | Pill placement & one-click model switching | Windows UI Automation against the T3 Code window (isolated on a watchdog thread) |
-| Manual quota refresh (`R`) | Local T3 Code WebSocket server using a 2-minute `orchestration:read` session revoked immediately after refresh |
-| Kiro monthly credits | `kiro-cli chat --no-interactive /usage` cached in `%LOCALAPPDATA%\t3-usage\kiro.json` |
+| Manual quota refresh (`R`) | Local T3 Code WebSocket server using a 2-minute `orchestration:read` session revoked immediately after refresh, plus live Antigravity & Kiro refreshes |
+| Kiro monthly credits | `kiro-cli chat --no-interactive /usage` cached in `%LOCALAPPDATA%\t3-usage\kiro.json` (only when Kiro is enabled) |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a full component breakdown.
 
@@ -171,9 +172,12 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a full component breakdown.
 
 ## Privacy
 
-Everything stays on your machine. Batereai sends **no telemetry**, reads **no message text or API
-keys**, and makes **no internet connections** (only talking to T3 Code's local server on `localhost`
-when you trigger a manual refresh). Full details in [PRIVACY.md](PRIVACY.md).
+Batereai sends **no telemetry**, reads **no message text**, and never contacts any Batereai server.
+For Codex, Claude, and Kiro, everything stays strictly local (only talking to T3 Code's local
+server on `localhost` when you trigger a manual refresh). If you have Antigravity accounts
+configured in T3 Code, Batereai queries Google's quota endpoints directly from your machine using
+those accounts' existing credentials (read-only) to restore live quota reporting on T3 Code
+0.1.13+. Full details in [PRIVACY.md](PRIVACY.md).
 
 ## License
 
